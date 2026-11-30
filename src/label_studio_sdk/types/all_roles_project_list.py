@@ -223,6 +223,11 @@ class AllRolesProjectList(UncheckedBaseModel):
     Maximum additional annotators
     """
 
+    max_extra_annotations: typing.Optional[int] = pydantic.Field(default=None)
+    """
+    Maximum extra annotations Low Agreement Resolution can add to the project, beyond each task's Annotations per task. Null means no limit.
+    """
+
     maximum_annotations: typing.Optional[int] = pydantic.Field(default=None)
     """
     Annotations per task

@@ -634,6 +634,7 @@ class ProjectsClient:
         is_skill_assessment: typing.Optional[bool] = OMIT,
         label_config: typing.Optional[str] = OMIT,
         max_additional_annotators_assignable: typing.Optional[int] = OMIT,
+        max_extra_annotations: typing.Optional[int] = OMIT,
         maximum_annotations: typing.Optional[int] = OMIT,
         min_annotations_to_start_training: typing.Optional[int] = OMIT,
         model_version: typing.Optional[str] = OMIT,
@@ -778,6 +779,9 @@ class ProjectsClient:
         max_additional_annotators_assignable : typing.Optional[int]
             Maximum additional annotators
 
+        max_extra_annotations : typing.Optional[int]
+            Maximum extra annotations Low Agreement Resolution can add to the project, beyond each task's Annotations per task. Null means no limit.
+
         maximum_annotations : typing.Optional[int]
             Annotations per task
 
@@ -915,6 +919,7 @@ class ProjectsClient:
             is_skill_assessment=is_skill_assessment,
             label_config=label_config,
             max_additional_annotators_assignable=max_additional_annotators_assignable,
+            max_extra_annotations=max_extra_annotations,
             maximum_annotations=maximum_annotations,
             min_annotations_to_start_training=min_annotations_to_start_training,
             model_version=model_version,
@@ -2028,6 +2033,7 @@ class AsyncProjectsClient:
         is_skill_assessment: typing.Optional[bool] = OMIT,
         label_config: typing.Optional[str] = OMIT,
         max_additional_annotators_assignable: typing.Optional[int] = OMIT,
+        max_extra_annotations: typing.Optional[int] = OMIT,
         maximum_annotations: typing.Optional[int] = OMIT,
         min_annotations_to_start_training: typing.Optional[int] = OMIT,
         model_version: typing.Optional[str] = OMIT,
@@ -2171,6 +2177,9 @@ class AsyncProjectsClient:
 
         max_additional_annotators_assignable : typing.Optional[int]
             Maximum additional annotators
+
+        max_extra_annotations : typing.Optional[int]
+            Maximum extra annotations Low Agreement Resolution can add to the project, beyond each task's Annotations per task. Null means no limit.
 
         maximum_annotations : typing.Optional[int]
             Annotations per task
@@ -2317,6 +2326,7 @@ class AsyncProjectsClient:
             is_skill_assessment=is_skill_assessment,
             label_config=label_config,
             max_additional_annotators_assignable=max_additional_annotators_assignable,
+            max_extra_annotations=max_extra_annotations,
             maximum_annotations=maximum_annotations,
             min_annotations_to_start_training=min_annotations_to_start_training,
             model_version=model_version,

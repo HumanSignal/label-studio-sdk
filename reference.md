@@ -12797,7 +12797,7 @@ client.projects.delete(
 </dl>
 </details>
 
-<details><summary><code>client.projects.<a href="src/label_studio_sdk/projects/client.py#L598-L949">update</a>(...) -> LseProjectResponse</code></summary>
+<details><summary><code>client.projects.<a href="src/label_studio_sdk/projects/client.py#L598-L954">update</a>(...) -> LseProjectResponse</code></summary>
 <dl>
 <dd>
 
@@ -13149,6 +13149,14 @@ Metric used to evaluate annotators. Defaults to gt_agreement.
 <dl>
 <dd>
 
+**max_extra_annotations:** `typing.Optional[int]` — Maximum extra annotations Low Agreement Resolution can add to the project, beyond each task's Annotations per task. Null means no limit.
+    
+</dd>
+</dl>
+
+<dl>
+<dd>
+
 **maximum_annotations:** `typing.Optional[int]` — Annotations per task
     
 </dd>
@@ -13393,7 +13401,7 @@ Metric used to evaluate annotators. Defaults to gt_agreement.
 </dl>
 </details>
 
-<details><summary><code>client.projects.<a href="src/label_studio_sdk/projects/client.py#L951-L981">list_unique_annotators</a>(...) -> typing.List[UserSimple]</code></summary>
+<details><summary><code>client.projects.<a href="src/label_studio_sdk/projects/client.py#L956-L986">list_unique_annotators</a>(...) -> typing.List[UserSimple]</code></summary>
 <dl>
 <dd>
 
@@ -13466,7 +13474,7 @@ client.projects.list_unique_annotators(
 </dl>
 </details>
 
-<details><summary><code>client.projects.<a href="src/label_studio_sdk/projects/client.py#L983-L1056">duplicate</a>(...) -> DuplicateProjectsResponse</code></summary>
+<details><summary><code>client.projects.<a href="src/label_studio_sdk/projects/client.py#L988-L1061">duplicate</a>(...) -> DuplicateProjectsResponse</code></summary>
 <dl>
 <dd>
 
@@ -13593,7 +13601,7 @@ What to Duplicate (Project configuration only / Project configuration and tasks)
 </dl>
 </details>
 
-<details><summary><code>client.projects.<a href="src/label_studio_sdk/projects/client.py#L1058-L1184">import_tasks</a>(...) -> ImportTasksProjectsResponse</code></summary>
+<details><summary><code>client.projects.<a href="src/label_studio_sdk/projects/client.py#L1063-L1189">import_tasks</a>(...) -> ImportTasksProjectsResponse</code></summary>
 <dl>
 <dd>
 
@@ -13770,7 +13778,7 @@ client.projects.import_tasks(
 </dl>
 </details>
 
-<details><summary><code>client.projects.<a href="src/label_studio_sdk/projects/client.py#L1186-L1229">import_predictions</a>(...) -> ImportPredictionsProjectsResponse</code></summary>
+<details><summary><code>client.projects.<a href="src/label_studio_sdk/projects/client.py#L1191-L1234">import_predictions</a>(...) -> ImportPredictionsProjectsResponse</code></summary>
 <dl>
 <dd>
 
@@ -13861,7 +13869,7 @@ client.projects.import_predictions(
 </dl>
 </details>
 
-<details><summary><code>client.projects.<a href="src/label_studio_sdk/projects/client.py#L1231-L1284">check_interface_compatibility</a>(...) -> InterfaceCompatibilityResponse</code></summary>
+<details><summary><code>client.projects.<a href="src/label_studio_sdk/projects/client.py#L1236-L1289">check_interface_compatibility</a>(...) -> InterfaceCompatibilityResponse</code></summary>
 <dl>
 <dd>
 
@@ -13957,7 +13965,7 @@ client.projects.check_interface_compatibility(
 </dl>
 </details>
 
-<details><summary><code>client.projects.<a href="src/label_studio_sdk/projects/client.py#L1286-L1323">validate_label_config</a>(...) -> ProjectLabelConfig</code></summary>
+<details><summary><code>client.projects.<a href="src/label_studio_sdk/projects/client.py#L1291-L1328">validate_label_config</a>(...) -> ProjectLabelConfig</code></summary>
 <dl>
 <dd>
 
