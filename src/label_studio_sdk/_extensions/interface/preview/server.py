@@ -32,6 +32,28 @@ _COMPONENT_FILE_RE = re.compile(r"(?:assets/)?[\w.-]+\.[A-Za-z0-9_-]{8}\.(?:js|c
 _MAX_COMPONENT_FILE_BYTES = 64 * 1024 * 1024
 
 
+# Fixed types for the files the preview serves: `mimetypes` reads the Windows registry, which can lack
+# font types or map `.js` to text/plain, and these responses are sent with `X-Content-Type-Options: nosniff`.
+_WEB_CONTENT_TYPES = {
+    ".css": "text/css",
+    ".html": "text/html",
+    ".js": "text/javascript",
+    ".mjs": "text/javascript",
+    ".json": "application/json",
+    ".svg": "image/svg+xml",
+    ".wasm": "application/wasm",
+    ".otf": "font/otf",
+    ".ttf": "font/ttf",
+    ".woff": "font/woff",
+    ".woff2": "font/woff2",
+}
+
+
+def _guess_content_type(name: str) -> str:
+    suffix = PurePosixPath(name).suffix.lower()
+    return _WEB_CONTENT_TYPES.get(suffix) or mimetypes.guess_type(name)[0] or "application/octet-stream"
+
+
 class AuthHeaderProvider(Protocol):
     """Upstream auth headers for the next request; ``refresh=True`` renews them after an upstream 401."""
 
@@ -356,7 +378,7 @@ class LocalPreviewServer:
                     self.send_error(HTTPStatus.NOT_FOUND)
                     return
                 content = target.read_bytes()
-                content_type = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+                content_type = _guess_content_type(target.name)
                 self.send_response(HTTPStatus.OK)
                 self.send_header("Content-Type", content_type)
                 self.send_header("Content-Length", str(len(content)))
@@ -536,7 +558,7 @@ class LocalPreviewServer:
                     self.send_error(HTTPStatus.NOT_FOUND)
                     return
                 content = target.read_bytes()
-                content_type = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+                content_type = _guess_content_type(target.name)
                 self.send_response(HTTPStatus.OK)
                 self.send_header("Content-Type", content_type)
                 self.send_header("Content-Length", str(len(content)))

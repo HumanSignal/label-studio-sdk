@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import mimetypes
 import threading
 from pathlib import Path
 from typing import Any
@@ -61,6 +62,47 @@ def test_server_uses_host_and_sandbox_loopback_origins_with_capability_config(tm
         assert httpx.get(f"http://127.0.0.1:{server.sandbox_address[1]}/wrong/interface-shell.html").status_code == 403
         assert httpx.get(f"{server.sandbox_origin}/{server.sandbox_capability}/../secret").status_code == 403
         assert httpx.get(f"{server.sandbox_origin}/{server.sandbox_capability}/%2e%2e/secret").status_code == 404
+
+
+_real_guess_type = mimetypes.guess_type
+
+_WEB_ASSET_TYPES = {
+    "Figtree-Regular.ttf": "font/ttf",
+    "Figtree-Regular.otf": "font/otf",
+    "Figtree-Regular.woff": "font/woff",
+    "Figtree-Regular.woff2": "font/woff2",
+    "index.css": "text/css",
+    "index.js": "text/javascript",
+}
+
+
+def _windows_like_guess_type(url: str, strict: bool = True) -> tuple[str | None, str | None]:
+    """A mimetypes table read from a Windows registry: no font types, and `.js` mapped to text/plain."""
+    suffix = Path(url).suffix.lower()
+    if suffix in {".ttf", ".otf", ".woff", ".woff2"}:
+        return None, None
+    if suffix == ".js":
+        return "text/plain", None
+    return _real_guess_type(url, strict)
+
+
+def test_web_assets_get_web_content_types_even_without_them_in_the_mimetypes_table(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assets = _assets(tmp_path)
+    for name in _WEB_ASSET_TYPES:
+        (assets / "local-playground" / name).write_bytes(b"asset")
+        (assets / "editor-standalone" / name).write_bytes(b"asset")
+    monkeypatch.setattr(mimetypes, "guess_type", _windows_like_guess_type)
+
+    with LocalPreviewServer(asset_root=assets, upstream_origin="https://ls.example") as server:
+        for name, expected in _WEB_ASSET_TYPES.items():
+            host = httpx.get(f"{server.host_origin}/{server.capability}/{name}")
+            sandbox = httpx.get(f"{server.sandbox_origin}/{server.sandbox_capability}/{name}")
+            assert host.status_code == sandbox.status_code == 200, name
+            assert host.headers["Content-Type"] == expected, name
+            assert sandbox.headers["Content-Type"] == expected, name
+            assert sandbox.headers["X-Content-Type-Options"] == "nosniff"
 
 
 def test_sse_replays_current_file_and_publishes_updates(tmp_path: Path) -> None:

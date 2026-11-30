@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import mimetypes
 import os
 import secrets
 import shutil
@@ -36,7 +35,13 @@ from .cache import (
     _normalize_origin,
 )
 from .protocol import PROTOCOL_VERSION, InvalidPreviewManifestError, ProtocolMismatchError
-from .server import _COMPONENT_FILE_RE, _MAX_COMPONENT_FILE_BYTES, _is_safe_asset_relative, _LoopbackHTTPServer
+from .server import (
+    _COMPONENT_FILE_RE,
+    _MAX_COMPONENT_FILE_BYTES,
+    _guess_content_type,
+    _is_safe_asset_relative,
+    _LoopbackHTTPServer,
+)
 
 _SCENARIO_BUNDLE_DIR_NAME = "scenario-editor-standalone"
 
@@ -490,7 +495,7 @@ class ScenarioEditorBundleServer:
                     self.send_error(HTTPStatus.NOT_FOUND)
                     return
                 content = target.read_bytes()
-                content_type = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+                content_type = _guess_content_type(target.name)
                 self.send_response(HTTPStatus.OK)
                 self.send_header("Content-Type", content_type)
                 self.send_header("Content-Length", str(len(content)))
