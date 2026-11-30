@@ -5,6 +5,7 @@ import typing
 import pydantic
 from ..core.pydantic_utilities import IS_PYDANTIC_V2
 from ..core.unchecked_base_model import UncheckedBaseModel
+from .lse_project_dm_column_defaults_labeling_order_by_role import LseProjectDmColumnDefaultsLabelingOrderByRole
 
 
 class LseProjectDmColumnDefaultsLabeling(UncheckedBaseModel):
@@ -14,7 +15,12 @@ class LseProjectDmColumnDefaultsLabeling(UncheckedBaseModel):
 
     order: typing.Optional[typing.List[str]] = pydantic.Field(default=None)
     """
-    Shared column id order for this surface.
+    Column id order for this surface (Managers+ and Reviewers on explore).
+    """
+
+    order_by_role: typing.Optional[LseProjectDmColumnDefaultsLabelingOrderByRole] = pydantic.Field(default=None)
+    """
+    Explore only. AN is the Annotators own column order; absent or empty inherits order.
     """
 
     visible: typing.Optional[typing.Dict[str, typing.List[str]]] = pydantic.Field(default=None)

@@ -11,13 +11,25 @@ if typing.TYPE_CHECKING:
     from .import_tasks_projects_response import ImportTasksProjectsResponse
     from .lse_project_create_request_dm_column_defaults import LseProjectCreateRequestDmColumnDefaults
     from .lse_project_create_request_dm_column_defaults_explore import LseProjectCreateRequestDmColumnDefaultsExplore
+    from .lse_project_create_request_dm_column_defaults_explore_order_by_role import (
+        LseProjectCreateRequestDmColumnDefaultsExploreOrderByRole,
+    )
     from .lse_project_create_request_dm_column_defaults_labeling import LseProjectCreateRequestDmColumnDefaultsLabeling
+    from .lse_project_create_request_dm_column_defaults_labeling_order_by_role import (
+        LseProjectCreateRequestDmColumnDefaultsLabelingOrderByRole,
+    )
     from .patched_lse_project_update_request_dm_column_defaults import PatchedLseProjectUpdateRequestDmColumnDefaults
     from .patched_lse_project_update_request_dm_column_defaults_explore import (
         PatchedLseProjectUpdateRequestDmColumnDefaultsExplore,
     )
+    from .patched_lse_project_update_request_dm_column_defaults_explore_order_by_role import (
+        PatchedLseProjectUpdateRequestDmColumnDefaultsExploreOrderByRole,
+    )
     from .patched_lse_project_update_request_dm_column_defaults_labeling import (
         PatchedLseProjectUpdateRequestDmColumnDefaultsLabeling,
+    )
+    from .patched_lse_project_update_request_dm_column_defaults_labeling_order_by_role import (
+        PatchedLseProjectUpdateRequestDmColumnDefaultsLabelingOrderByRole,
     )
 _dynamic_imports: typing.Dict[str, str] = {
     "DuplicateProjectsResponse": ".duplicate_projects_response",
@@ -25,10 +37,14 @@ _dynamic_imports: typing.Dict[str, str] = {
     "ImportTasksProjectsResponse": ".import_tasks_projects_response",
     "LseProjectCreateRequestDmColumnDefaults": ".lse_project_create_request_dm_column_defaults",
     "LseProjectCreateRequestDmColumnDefaultsExplore": ".lse_project_create_request_dm_column_defaults_explore",
+    "LseProjectCreateRequestDmColumnDefaultsExploreOrderByRole": ".lse_project_create_request_dm_column_defaults_explore_order_by_role",
     "LseProjectCreateRequestDmColumnDefaultsLabeling": ".lse_project_create_request_dm_column_defaults_labeling",
+    "LseProjectCreateRequestDmColumnDefaultsLabelingOrderByRole": ".lse_project_create_request_dm_column_defaults_labeling_order_by_role",
     "PatchedLseProjectUpdateRequestDmColumnDefaults": ".patched_lse_project_update_request_dm_column_defaults",
     "PatchedLseProjectUpdateRequestDmColumnDefaultsExplore": ".patched_lse_project_update_request_dm_column_defaults_explore",
+    "PatchedLseProjectUpdateRequestDmColumnDefaultsExploreOrderByRole": ".patched_lse_project_update_request_dm_column_defaults_explore_order_by_role",
     "PatchedLseProjectUpdateRequestDmColumnDefaultsLabeling": ".patched_lse_project_update_request_dm_column_defaults_labeling",
+    "PatchedLseProjectUpdateRequestDmColumnDefaultsLabelingOrderByRole": ".patched_lse_project_update_request_dm_column_defaults_labeling_order_by_role",
 }
 
 
@@ -59,8 +75,12 @@ __all__ = [
     "ImportTasksProjectsResponse",
     "LseProjectCreateRequestDmColumnDefaults",
     "LseProjectCreateRequestDmColumnDefaultsExplore",
+    "LseProjectCreateRequestDmColumnDefaultsExploreOrderByRole",
     "LseProjectCreateRequestDmColumnDefaultsLabeling",
+    "LseProjectCreateRequestDmColumnDefaultsLabelingOrderByRole",
     "PatchedLseProjectUpdateRequestDmColumnDefaults",
     "PatchedLseProjectUpdateRequestDmColumnDefaultsExplore",
+    "PatchedLseProjectUpdateRequestDmColumnDefaultsExploreOrderByRole",
     "PatchedLseProjectUpdateRequestDmColumnDefaultsLabeling",
+    "PatchedLseProjectUpdateRequestDmColumnDefaultsLabelingOrderByRole",
 ]

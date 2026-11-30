@@ -144,7 +144,7 @@ class AllRolesProjectList(UncheckedBaseModel):
     description_short: typing.Optional[str] = None
     dm_column_defaults: typing.Optional[AllRolesProjectListDmColumnDefaults] = pydantic.Field(default=None)
     """
-    Soft Data Manager column visibility and order defaults. Returned on project reads for every role so Data Manager can apply them at runtime; Managers and above may set this. explore is the main grid (shared order, role-keyed visible lists). labeling is reserved for independent Quick View defaults. On update, omitted surfaces keep their stored values; send null to clear both surfaces.
+    Soft Data Manager column visibility and order defaults. Returned on project reads for every role so Data Manager can apply them at runtime; Managers and above may set this. explore is the main grid (order for Managers+ and Reviewers, optional order_by_role.AN for Annotators, role-keyed visible lists). labeling is reserved for independent Quick View defaults. On update, omitted surfaces keep their stored values; send null to clear both surfaces.
     """
 
     duplication_done: typing.Optional[bool] = None
