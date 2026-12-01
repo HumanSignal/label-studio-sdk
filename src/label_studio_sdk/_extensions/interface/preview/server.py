@@ -618,7 +618,7 @@ class LocalPreviewServer:
                 "media-src 'self' data: blob: http: https:",
                 "font-src 'self' data:",
                 "worker-src blob:",
-                "connect-src 'self'",
+                "connect-src 'self' blob:",
                 f"frame-ancestors {self.host_origin}",
             )
         )

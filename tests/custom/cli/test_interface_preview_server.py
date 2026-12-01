@@ -57,7 +57,7 @@ def test_server_uses_host_and_sandbox_loopback_origins_with_capability_config(tm
         assert "Access-Control-Allow-Origin" not in shell_response.headers
         csp = shell_response.headers["Content-Security-Policy"]
         assert f"frame-ancestors http://127.0.0.1:{server.host_address[1]}" in csp
-        assert "connect-src 'self'" in csp
+        assert "connect-src 'self' blob:" in csp
         assert shell_response.headers["Referrer-Policy"] == "no-referrer"
         assert httpx.get(f"http://127.0.0.1:{server.sandbox_address[1]}/wrong/interface-shell.html").status_code == 403
         assert httpx.get(f"{server.sandbox_origin}/{server.sandbox_capability}/../secret").status_code == 403
