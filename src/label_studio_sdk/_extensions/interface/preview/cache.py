@@ -28,6 +28,9 @@ COMPONENTS_MANIFEST_RELATIVE = "editor-standalone/components/manifest.json"
 # "interface-shell.html" and "components/manifest.json"). The CDN can serve the un-hashed manifest.json,
 # shell and components manifest stale after a deploy; this API response is never CDN-cached.
 EDITOR_BUNDLE_API_PATH = "/api/interfaces/editor-bundle/"
+# Authenticated non-executable download of interface-shell.html bytes served directly by Django
+# (the app CDN only stores non-executable text/plain attachments for older SDK compatibility).
+EDITOR_BUNDLE_SHELL_API_PATH = "/api/interfaces/editor-bundle/shell/"
 VERIFICATION_FILE = ".verified.json"
 CURRENT_FILE = "CURRENT"
 LAST_FETCH_FILE = "LAST_FETCH"
@@ -222,7 +225,7 @@ class PreviewAssetCache:
 
             _write_asset(staging, "editor-standalone/manifest.json", editor_manifest_bytes)
             checksums["editor-standalone/manifest.json"] = hashlib.sha256(editor_manifest_bytes).hexdigest()
-            shell = self._fetch_asset(client, self.origin + shell_path, headers)
+            shell = fetch_editor_shell(client, self.origin, shell_path, headers)
             _write_asset(staging, "editor-standalone/interface-shell.html", shell)
             checksums["editor-standalone/interface-shell.html"] = hashlib.sha256(shell).hexdigest()
             if components_manifest is not None:
@@ -537,6 +540,30 @@ def _sha256_regular_file(path: Path) -> str:
 
 def _has_active_lease(path: Path) -> bool:
     return (path / LEASE_FILE).is_file()
+
+
+def fetch_editor_shell(
+    client: httpx.Client,
+    origin: str,
+    shell_path: str,
+    headers: dict[str, str],
+) -> bytes:
+    """Download `interface-shell.html` bytes, preferring the authenticated app API over static CDN paths.
+
+    Newer LSE releases expose `interface-shell.html` directly from the app as a non-executable
+    `text/plain` attachment under `EDITOR_BUNDLE_SHELL_API_PATH` (while keeping non-executable
+    copies in the CDN bucket for older SDK releases). Falls back to `shell_path` on 403/404/405
+    for older servers.
+    """
+    if headers.get("Authorization"):
+        response = client.get(origin + EDITOR_BUNDLE_SHELL_API_PATH, headers=headers, follow_redirects=False)
+        if response.status_code == 200 and response.content:
+            return response.content
+        if response.status_code not in (403, 404, 405):
+            response.raise_for_status()
+    fallback = client.get(origin + shell_path, headers=headers, follow_redirects=False)
+    fallback.raise_for_status()
+    return fallback.content
 
 
 def _allowlisted_asset_url(origin: str, base_path: str, value: str) -> str:

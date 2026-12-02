@@ -33,6 +33,7 @@ from .cache import (
     _editor_assets,
     _is_hashed_editor_bundle,
     _normalize_origin,
+    fetch_editor_shell,
 )
 from .protocol import PROTOCOL_VERSION, InvalidPreviewManifestError, ProtocolMismatchError
 from .server import (
@@ -213,6 +214,16 @@ def _fetch_editor_standalone_bundle(
     """Revalidate `target_dir` (or `cached_snapshot_editor_dir`) against `origin`, refreshing on deploy change."""
     normalized = _normalize_origin(origin)
     req_headers = headers or {}
+    has_auth = bool(req_headers.get("Authorization"))
+    has_local_cache = (
+        cached_snapshot_editor_dir is not None and _has_usable_editor_bundle(cached_snapshot_editor_dir)
+    ) or _has_usable_editor_bundle(target_dir)
+    if not has_auth and not has_local_cache:
+        raise ScenarioBundleError(
+            f"Fetching the editor-standalone bundle for window.InterfaceComponents from {normalized} requires "
+            "an API token. Set LABEL_STUDIO_API_KEY (or pass --token), or run "
+            "'label-studio-sdk interface preview' once to populate the local preview cache."
+        )
     with httpx.Client(timeout=15.0) as client:
         editor_manifest_bytes, shell_path, comp_bytes, assets = _fetch_remote_editor_manifests(
             client, normalized, req_headers
@@ -235,14 +246,20 @@ def _fetch_editor_standalone_bundle(
         ):
             return target_dir
 
+        if not has_auth:
+            raise ScenarioBundleError(
+                f"Refreshing the editor-standalone bundle for window.InterfaceComponents from {normalized} requires "
+                "an API token. Set LABEL_STUDIO_API_KEY (or pass --token), or run "
+                "'label-studio-sdk interface preview' once to populate the local preview cache."
+            )
+
         staging_dir = target_dir.parent / f".{target_dir.name}.{secrets.token_hex(8)}.tmp"
         staging_dir.mkdir(parents=True, exist_ok=True)
         try:
-            shell_resp = client.get(normalized + shell_path, headers=req_headers, follow_redirects=False)
-            shell_resp.raise_for_status()
+            shell_content = fetch_editor_shell(client, normalized, shell_path, req_headers)
 
             _write_atomic(staging_dir / "manifest.json", editor_manifest_bytes)
-            _write_atomic(staging_dir / "interface-shell.html", shell_resp.content)
+            _write_atomic(staging_dir / "interface-shell.html", shell_content)
             _write_atomic(staging_dir / "components" / "manifest.json", comp_bytes)
             _write_atomic(staging_dir / ".origin", normalized.encode("utf-8"))
             _write_atomic(staging_dir / ".shell-path", shell_path.encode("utf-8"))
@@ -375,6 +392,8 @@ def resolve_scenario_editor_bundle(
                 found = _find_any_cached_editor_bundle(root)
                 if found is not None:
                     return found
+            if isinstance(exc, ScenarioBundleError):
+                raise
             raise ScenarioBundleError(
                 f"Failed to fetch editor-standalone bundle for window.InterfaceComponents from {cache.origin}: {exc}"
             ) from exc
@@ -385,8 +404,9 @@ def resolve_scenario_editor_bundle(
 
     raise ScenarioBundleError(
         "Screen references window.InterfaceComponents, which requires the Label Studio editor-standalone bundle "
-        "to run browser scenarios. Set LABEL_STUDIO_URL (or pass --lse-url) so the CLI can fetch it, or run "
-        "'label-studio-sdk interface preview' once to populate the local preview cache."
+        "to run browser scenarios. Set LABEL_STUDIO_URL (or pass --lse-url) and LABEL_STUDIO_API_KEY "
+        "(or pass --token) so the CLI can fetch it, or run 'label-studio-sdk interface preview' once to "
+        "populate the local preview cache."
     )
 
 

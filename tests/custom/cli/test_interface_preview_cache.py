@@ -710,3 +710,60 @@ def test_protocol_mismatch_is_reported(tmp_path: Path) -> None:
     with _client(_responses(origin, protocol=PROTOCOL_VERSION + 1), []) as client:
         with pytest.raises(ProtocolMismatchError):
             cache.resolve(client=client, headers={"Authorization": "Token secret"})
+
+
+def test_editor_bundle_shell_api_preferred_over_cdn_path(tmp_path: Path) -> None:
+    """When /api/interfaces/editor-bundle/shell/ succeeds, the CLI never fetches interface-shell*.html from CDN paths."""
+    origin = "https://cdn-excluded.example"
+    responses = _responses(origin)
+    responses[f"{origin}/api/interfaces/editor-bundle/"] = (
+        200,
+        json.dumps(
+            {"main.js": "main-new.js", "main.css": "main-new.css", "interface-shell.html": "interface-shell-new.html"}
+        ).encode(),
+    )
+    responses[f"{origin}/api/interfaces/editor-bundle/shell/"] = (200, b"<html>api downloaded shell</html>")
+    responses[f"{origin}/react-app/editor-standalone/main-new.js"] = (200, b"fresh editor")
+    responses[f"{origin}/react-app/editor-standalone/main-new.css"] = (200, b"fresh{}")
+    # Simulate CDN exclusion: static shell HTML paths return 404 on the app CDN.
+    responses.pop(f"{origin}/react-app/editor-standalone/interface-shell.html", None)
+    calls: list[httpx.Request] = []
+    cache = PreviewAssetCache(origin, cache_root=tmp_path)
+
+    with _client(responses, calls) as client:
+        snapshot = cache.resolve(client=client, headers={"Authorization": "Token secret"})
+
+    assert snapshot.verified
+    assert (
+        snapshot.root / "editor-standalone/interface-shell.html"
+    ).read_bytes() == b"<html>api downloaded shell</html>"
+    paths = [request.url.path for request in calls]
+    assert "/api/interfaces/editor-bundle/shell/" in paths
+    assert "/react-app/editor-standalone/interface-shell-new.html" not in paths
+    assert "/react-app/editor-standalone/interface-shell.html" not in paths
+
+
+def test_editor_bundle_shell_api_falls_back_on_404_for_older_servers(tmp_path: Path) -> None:
+    origin = "https://legacy-server.example"
+    responses = _responses(origin)
+    responses[f"{origin}/api/interfaces/editor-bundle/"] = (
+        200,
+        json.dumps(
+            {"main.js": "main-new.js", "main.css": "main-new.css", "interface-shell.html": "interface-shell-old.html"}
+        ).encode(),
+    )
+    responses[f"{origin}/api/interfaces/editor-bundle/shell/"] = (404, b"not found")
+    responses[f"{origin}/react-app/editor-standalone/main-new.js"] = (200, b"fresh editor")
+    responses[f"{origin}/react-app/editor-standalone/main-new.css"] = (200, b"fresh{}")
+    responses[f"{origin}/react-app/editor-standalone/interface-shell-old.html"] = (200, b"<html>legacy shell</html>")
+    calls: list[httpx.Request] = []
+    cache = PreviewAssetCache(origin, cache_root=tmp_path)
+
+    with _client(responses, calls) as client:
+        snapshot = cache.resolve(client=client, headers={"Authorization": "Token secret"})
+
+    assert snapshot.verified
+    assert (snapshot.root / "editor-standalone/interface-shell.html").read_bytes() == b"<html>legacy shell</html>"
+    paths = [request.url.path for request in calls]
+    assert "/api/interfaces/editor-bundle/shell/" in paths
+    assert "/react-app/editor-standalone/interface-shell-old.html" in paths

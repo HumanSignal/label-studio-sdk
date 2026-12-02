@@ -20,9 +20,11 @@ from label_studio_sdk._extensions.interface import cli as interface_cli
 from label_studio_sdk._extensions.interface.preview import (
     PROTOCOL_VERSION,
     PreviewAssetCache,
+    ScenarioBundleError,
     resolve_scenario_editor_bundle,
     serve_scenario_editor_bundle,
 )
+from label_studio_sdk._extensions.interface.preview.scenario_bundle import _fetch_editor_standalone_bundle
 
 runner = CliRunner()
 
@@ -959,7 +961,7 @@ class TestScenarioRunnerInterfaceComponents:
     def test_validate_scenario_fetches_editor_bundle_when_label_studio_url_configured(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        """AC #3 & #5: `validate --scenario` fetches editor-bundle + component chunks when LABEL_STUDIO_URL is set."""
+        """AC #3 & #5: `validate --scenario` fetches editor-bundle + component chunks when URL and token are set."""
         _require_node_and_npm()
         runtime_dir = interface_cli._ensure_validator_ready(require_scenario=True)
 
@@ -971,6 +973,23 @@ class TestScenarioRunnerInterfaceComponents:
             def do_GET(self) -> None:  # noqa: N802
                 clean_path = self.path.split("?", 1)[0]
                 served_paths.append(clean_path)
+                if clean_path == "/api/interfaces/editor-bundle/shell/":
+                    if not self.headers.get("Authorization"):
+                        self.send_response(401)
+                        self.end_headers()
+                        return
+                    body = (upstream_bundle / "interface-shell.html").read_bytes()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/plain; charset=utf-8")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                if clean_path == "/react-app/editor-standalone/interface-shell.html":
+                    # Simulate SaaS CDN exclusion where S3 returns 403 for interface-shell*.html.
+                    self.send_response(403)
+                    self.end_headers()
+                    return
                 prefix = "/react-app/editor-standalone/"
                 if clean_path.startswith(prefix):
                     rel = clean_path[len(prefix) :]
@@ -1008,7 +1027,7 @@ class TestScenarioRunnerInterfaceComponents:
 
             monkeypatch.setenv("LABEL_STUDIO_URL", origin)
             monkeypatch.delenv("LS_URL", raising=False)
-            monkeypatch.delenv("LABEL_STUDIO_API_KEY", raising=False)
+            monkeypatch.setenv("LABEL_STUDIO_API_KEY", "test-token")
             monkeypatch.setenv("LS_INTERFACE_PREVIEW_CACHE_DIR", str(empty_cache_root))
 
             screen_file = tmp_path / "Screen.jsx"
@@ -1028,11 +1047,83 @@ class TestScenarioRunnerInterfaceComponents:
             assert payload["scenario"]["ok"] is True
             assert len(payload["scenario"]["scenarios"]) == 1
             assert payload["scenario"]["scenarios"][0]["ok"] is True
+            assert "/api/interfaces/editor-bundle/shell/" in served_paths
+            assert "/react-app/editor-standalone/interface-shell.html" not in served_paths
             assert "/react-app/editor-standalone/manifest.json" in served_paths
             assert "/react-app/editor-standalone/components/manifest.json" in served_paths
             assert "/react-app/editor-standalone/components/ImageCanvas.test.js" in served_paths
             assert "/react-app/editor-standalone/components/LabelPicker.test.js" in served_paths
             assert "/react-app/editor-standalone/components/AnswerForm.test.js" in served_paths
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_validate_scenario_requires_token_when_fetching_editor_bundle(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """Fetching editor-standalone without an API token fails with ScenarioBundleError guidance."""
+        _require_node_and_npm()
+        runtime_dir = interface_cli._ensure_validator_ready(require_scenario=True)
+
+        upstream_bundle = tmp_path / "upstream_editor_standalone"
+        _build_mock_editor_standalone(upstream_bundle, runtime_dir)
+
+        class SaaSHandler(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:  # noqa: N802
+                clean_path = self.path.split("?", 1)[0]
+                if clean_path == "/react-app/editor-standalone/interface-shell.html":
+                    self.send_response(403)
+                    self.end_headers()
+                    return
+                prefix = "/react-app/editor-standalone/"
+                if clean_path.startswith(prefix):
+                    rel = clean_path[len(prefix) :]
+                    target = (upstream_bundle / rel).resolve()
+                    if target.is_file() and upstream_bundle.resolve() in target.parents:
+                        body = target.read_bytes()
+                        self.send_response(200)
+                        self.send_header("Content-Type", "application/json")
+                        self.send_header("Content-Length", str(len(body)))
+                        self.end_headers()
+                        self.wfile.write(body)
+                        return
+                self.send_response(404)
+                self.end_headers()
+
+            def log_message(self, format: str, *args: Any) -> None:
+                return
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), SaaSHandler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            empty_cache_root = tmp_path / "empty-preview-cache"
+            empty_cache_root.mkdir()
+            origin = f"http://127.0.0.1:{server.server_port}"
+
+            with pytest.raises(ScenarioBundleError, match="LABEL_STUDIO_API_KEY|--token"):
+                _fetch_editor_standalone_bundle(origin, empty_cache_root / "bundle", headers=None)
+
+            monkeypatch.delenv("LABEL_STUDIO_URL", raising=False)
+            monkeypatch.delenv("LS_URL", raising=False)
+            monkeypatch.delenv("LABEL_STUDIO_API_KEY", raising=False)
+            monkeypatch.setenv("LS_INTERFACE_PREVIEW_CACHE_DIR", str(empty_cache_root))
+
+            screen_file = tmp_path / "Screen.jsx"
+            screen_file.write_text(MULTI_COMPONENT_SCREEN_JSX, encoding="utf-8")
+            scenario_file = tmp_path / "scenarios.js"
+            scenario_file.write_text(MULTI_COMPONENT_SCENARIOS_JS, encoding="utf-8")
+
+            result = runner.invoke(
+                interface_cli.app,
+                ["validate", "--json", "--lse-url", origin, "--scenario", str(scenario_file), str(screen_file)],
+            )
+
+            assert result.exit_code != 0
+            payload = _loads_cli_json(result)
+            assert payload["scenario"]["ok"] is False
+            msg = payload["scenario"]["errors"][0]["message"]
+            assert "LABEL_STUDIO_API_KEY" in msg or "--token" in msg
         finally:
             server.shutdown()
             server.server_close()
@@ -1062,6 +1153,7 @@ class TestScenarioRunnerInterfaceComponents:
 
         assert result.exit_code != 0
         assert "LABEL_STUDIO_URL" in result.output or "preview" in result.output
+        assert "LABEL_STUDIO_API_KEY" in result.output or "--token" in result.output
 
     def test_validate_scenario_falls_back_to_cached_bundle_when_env_url_unreachable(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -1123,14 +1215,26 @@ class TestScenarioRunnerInterfaceComponents:
                 clean = self.path.split("?", 1)[0]
                 requested_paths.append(clean)
                 h = state["hash"]
+                if clean == "/api/interfaces/editor-bundle/shell/":
+                    if not self.headers.get("Authorization"):
+                        self.send_response(401)
+                        self.end_headers()
+                        return
+                    body = b"<!DOCTYPE html><html><body>shell</body></html>"
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/plain; charset=utf-8")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                if clean == "/react-app/editor-standalone/interface-shell.html":
+                    self.send_response(403)
+                    self.end_headers()
+                    return
                 routes: dict[str, tuple[str, bytes]] = {
                     "/react-app/editor-standalone/manifest.json": (
                         "application/json",
                         json.dumps({"main.js": f"main-{h}.js"}).encode("utf-8"),
-                    ),
-                    "/react-app/editor-standalone/interface-shell.html": (
-                        "text/html; charset=utf-8",
-                        b"<!DOCTYPE html><html><body>shell</body></html>",
                     ),
                     f"/react-app/editor-standalone/main-{h}.js": (
                         "application/javascript",
@@ -1177,10 +1281,14 @@ class TestScenarioRunnerInterfaceComponents:
         origin = f"http://127.0.0.1:{server.server_port}"
         cache_root = tmp_path / "cache"
         cache_root.mkdir()
+        auth = {"Authorization": "Token test"}
         try:
             # 1. Cold fetch at deploy hash aaaaaaaa
-            with serve_scenario_editor_bundle(explicit_base_url=origin, cache_root=cache_root) as bundle_url:
-                assert len(requested_paths) == 4
+            with serve_scenario_editor_bundle(
+                explicit_base_url=origin, auth_headers=auth, cache_root=cache_root
+            ) as bundle_url:
+                assert "/api/interfaces/editor-bundle/shell/" in requested_paths
+                assert "/react-app/editor-standalone/main-aaaaaaaa.js" in requested_paths
                 resp = httpx.get(f"{bundle_url}/components/ImageCanvas.aaaaaaaa.js")
                 assert resp.status_code == 200
                 assert "aaaaaaaa" in resp.text
@@ -1188,16 +1296,19 @@ class TestScenarioRunnerInterfaceComponents:
             # 2. Warm revalidation at same deploy hash aaaaaaaa skips re-downloading main/shell
             requested_paths.clear()
             editor_dir_same, _, release_same = resolve_scenario_editor_bundle(
-                explicit_base_url=origin, cache_root=cache_root
+                explicit_base_url=origin, auth_headers=auth, cache_root=cache_root
             )
             release_same()
             assert (editor_dir_same / "main-aaaaaaaa.js").is_file()
             assert "/react-app/editor-standalone/main-aaaaaaaa.js" not in requested_paths
+            assert "/api/interfaces/editor-bundle/shell/" not in requested_paths
 
             # 3. Upstream upgrades to deploy hash bbbbbbbb — revalidation refreshes bundle & chunks
             state["hash"] = "bbbbbbbb"
             requested_paths.clear()
-            with serve_scenario_editor_bundle(explicit_base_url=origin, cache_root=cache_root) as bundle_url:
+            with serve_scenario_editor_bundle(
+                explicit_base_url=origin, auth_headers=auth, cache_root=cache_root
+            ) as bundle_url:
                 manifest = httpx.get(f"{bundle_url}/manifest.json").json()
                 assert manifest["main.js"] == "main-bbbbbbbb.js"
                 comp_resp = httpx.get(f"{bundle_url}/components/ImageCanvas.bbbbbbbb.js")
@@ -1212,6 +1323,7 @@ class TestScenarioRunnerInterfaceComponents:
         # 4. Upstream unreachable — falls back to same-origin cached bbbbbbbb bundle
         offline_dir, offline_origin, release_offline = resolve_scenario_editor_bundle(
             explicit_base_url=origin,
+            auth_headers=auth,
             cache_root=cache_root,
             allow_cross_origin_cache_fallback=False,
         )

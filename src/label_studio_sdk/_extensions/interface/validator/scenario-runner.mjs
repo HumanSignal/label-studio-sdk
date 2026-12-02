@@ -190,7 +190,8 @@ async function runScenario(browser, compiledBody, scenario, index, scriptPaths) 
       if (componentRefs.length > 0) {
         throw new Error(
           "Screen references window.InterfaceComponents, which requires the Label Studio editor-standalone bundle. " +
-            "Set LABEL_STUDIO_URL (or pass --lse-url) to fetch it, or run 'label-studio-sdk interface preview' once to populate the local cache.",
+            "Set LABEL_STUDIO_URL (or pass --lse-url) and LABEL_STUDIO_API_KEY (or pass --token) to fetch it, " +
+            "or run 'label-studio-sdk interface preview' once to populate the local cache.",
         );
       }
       await page.setContent(`

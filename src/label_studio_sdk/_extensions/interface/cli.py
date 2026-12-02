@@ -485,11 +485,13 @@ def _run_scenarios(
     explicit_base = _explicit_base_url(ctx, lse_url)
     resolved_token = _resolve_token(ctx, token)
     auth_headers: dict[str, str] | None = None
+    auth_error: Exception | None = None
     if explicit_base and resolved_token:
         try:
             auth_headers = _auth_header_provider(resolved_token, explicit_base)()
-        except _AUTH_ERRORS:
+        except _AUTH_ERRORS as exc:
             auth_headers = None
+            auth_error = exc
 
     try:
         with serve_scenario_editor_bundle(
@@ -504,11 +506,16 @@ def _run_scenarios(
                 extra_env={"LS_INTERFACE_EDITOR_BUNDLE_URL": bundle_url},
             )
     except ScenarioBundleError as exc:
+        message = (
+            f"Authentication failed for {explicit_base} while resolving the editor-standalone bundle: {auth_error}"
+            if auth_error is not None
+            else str(exc)
+        )
         return {
             "ok": False,
             "file": str(file.resolve()),
             "scenarioFile": str(scenario.resolve()),
-            "errors": [{"stage": "scenario", "message": str(exc)}],
+            "errors": [{"stage": "scenario", "message": message}],
             "warnings": [],
             "scenarios": [],
         }
