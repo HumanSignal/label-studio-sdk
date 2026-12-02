@@ -42273,7 +42273,7 @@ client.projects.metrics.custom.update_lambda(
 <dl>
 <dd>
 
-**region:** `typing.Optional[str]` — The AWS region for the Lambda function. Uses default if not provided.
+**region:** `typing.Optional[str]` — Ignored. The Lambda region is the server-configured custom-metric region.
     
 </dd>
 </dl>
@@ -42281,7 +42281,7 @@ client.projects.metrics.custom.update_lambda(
 <dl>
 <dd>
 
-**role:** `typing.Optional[str]` — The AWS IAM role ARN for the Lambda function. Uses default if not provided.
+**role:** `typing.Optional[str]` — Ignored. The Lambda execution role is the server-configured custom-metric role.
     
 </dd>
 </dl>
@@ -42917,7 +42917,7 @@ client.projects.metrics.custom.update_gcp_function(
 <dl>
 <dd>
 
-**project:** `typing.Optional[str]` — The GCP project ID. Uses default if not provided.
+**project:** `typing.Optional[str]` — Ignored. The Cloud Function project is the server-configured custom-metric project.
     
 </dd>
 </dl>
@@ -42925,7 +42925,7 @@ client.projects.metrics.custom.update_gcp_function(
 <dl>
 <dd>
 
-**region:** `typing.Optional[str]` — The GCP region for the Cloud Function. Uses default if not provided.
+**region:** `typing.Optional[str]` — Ignored. The Cloud Function region is the server-configured custom-metric region.
     
 </dd>
 </dl>

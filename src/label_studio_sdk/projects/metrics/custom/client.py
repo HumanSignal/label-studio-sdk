@@ -92,10 +92,10 @@ class CustomClient:
             The Python code for the custom metric function.
 
         region : typing.Optional[str]
-            The AWS region for the Lambda function. Uses default if not provided.
+            Ignored. The Lambda region is the server-configured custom-metric region.
 
         role : typing.Optional[str]
-            The AWS IAM role ARN for the Lambda function. Uses default if not provided.
+            Ignored. The Lambda execution role is the server-configured custom-metric role.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -409,10 +409,10 @@ class CustomClient:
             The Python code for the custom metric function.
 
         project : typing.Optional[str]
-            The GCP project ID. Uses default if not provided.
+            Ignored. The Cloud Function project is the server-configured custom-metric project.
 
         region : typing.Optional[str]
-            The GCP region for the Cloud Function. Uses default if not provided.
+            Ignored. The Cloud Function region is the server-configured custom-metric region.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -526,10 +526,10 @@ class AsyncCustomClient:
             The Python code for the custom metric function.
 
         region : typing.Optional[str]
-            The AWS region for the Lambda function. Uses default if not provided.
+            Ignored. The Lambda region is the server-configured custom-metric region.
 
         role : typing.Optional[str]
-            The AWS IAM role ARN for the Lambda function. Uses default if not provided.
+            Ignored. The Lambda execution role is the server-configured custom-metric role.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -903,10 +903,10 @@ class AsyncCustomClient:
             The Python code for the custom metric function.
 
         project : typing.Optional[str]
-            The GCP project ID. Uses default if not provided.
+            Ignored. The Cloud Function project is the server-configured custom-metric project.
 
         region : typing.Optional[str]
-            The GCP region for the Cloud Function. Uses default if not provided.
+            Ignored. The Cloud Function region is the server-configured custom-metric region.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
