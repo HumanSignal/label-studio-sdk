@@ -50,6 +50,11 @@ class LseInterfaceList(UncheckedBaseModel):
     Number of published versions for list cards (derived from versions JSON)
     """
 
+    runtime_contract_era: typing.Optional[int] = pydantic.Field(default=None)
+    """
+    Runtime contract era stamped on this interface (defaults to 1 when unstamped).
+    """
+
     title: str
     type_name: typing.Optional[str] = pydantic.Field(default=None)
     """

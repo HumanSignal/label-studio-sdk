@@ -58,6 +58,11 @@ class LseProjectCreate(UncheckedBaseModel):
     custom_interface_code: typing.Optional[str] = None
     custom_interface_compiled: typing.Optional[str] = None
     custom_interface_params: typing.Optional[typing.Any] = None
+    custom_interface_runtime_contract_era: typing.Optional[int] = pydantic.Field(default=None)
+    """
+    Runtime contract era for the project custom interface (defaults to 1 when unstamped).
+    """
+
     description: typing.Optional[str] = pydantic.Field(default=None)
     """
     Description (Public)

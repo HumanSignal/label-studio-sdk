@@ -61,6 +61,11 @@ class LseInterface(UncheckedBaseModel):
     """
 
     projects_count: typing.Optional[int] = None
+    runtime_contract_era: typing.Optional[int] = pydantic.Field(default=None)
+    """
+    Runtime contract era stamped on this interface (defaults to 1 when unstamped).
+    """
+
     scenarios: typing.Optional[str] = None
     title: str
     updated_at: typing.Optional[dt.datetime] = None
