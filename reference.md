@@ -11876,7 +11876,7 @@ client.project_templates.create_project_from_template(
 </details>
 
 ## Projects
-<details><summary><code>client.projects.<a href="src/label_studio_sdk/projects/client.py#L79-L188">list</a>(...) -> PaginatedAllRolesProjectListList</code></summary>
+<details><summary><code>client.projects.<a href="src/label_studio_sdk/projects/client.py#L80-L189">list</a>(...) -> PaginatedAllRolesProjectListList</code></summary>
 <dl>
 <dd>
 
@@ -12056,7 +12056,7 @@ client.projects.list()
 </dl>
 </details>
 
-<details><summary><code>client.projects.<a href="src/label_studio_sdk/projects/client.py#L190-L431">create</a>(...) -> LseProjectCreate</code></summary>
+<details><summary><code>client.projects.<a href="src/label_studio_sdk/projects/client.py#L191-L432">create</a>(...) -> LseProjectCreate</code></summary>
 <dl>
 <dd>
 
@@ -12476,7 +12476,7 @@ Data Collection project mode (assigned or open). Set only at creation; immutable
 </dl>
 </details>
 
-<details><summary><code>client.projects.<a href="src/label_studio_sdk/projects/client.py#L433-L528">list_counts</a>(...) -> PaginatedLseProjectCountsList</code></summary>
+<details><summary><code>client.projects.<a href="src/label_studio_sdk/projects/client.py#L434-L529">list_counts</a>(...) -> PaginatedLseProjectCountsList</code></summary>
 <dl>
 <dd>
 
@@ -12643,7 +12643,7 @@ client.projects.list_counts()
 </dl>
 </details>
 
-<details><summary><code>client.projects.<a href="src/label_studio_sdk/projects/client.py#L530-L567">get</a>(...) -> LseProjectResponse</code></summary>
+<details><summary><code>client.projects.<a href="src/label_studio_sdk/projects/client.py#L531-L568">get</a>(...) -> LseProjectResponse</code></summary>
 <dl>
 <dd>
 
@@ -12724,7 +12724,7 @@ client.projects.get(
 </dl>
 </details>
 
-<details><summary><code>client.projects.<a href="src/label_studio_sdk/projects/client.py#L569-L596">delete</a>(...)</code></summary>
+<details><summary><code>client.projects.<a href="src/label_studio_sdk/projects/client.py#L570-L597">delete</a>(...)</code></summary>
 <dl>
 <dd>
 
@@ -12797,7 +12797,7 @@ client.projects.delete(
 </dl>
 </details>
 
-<details><summary><code>client.projects.<a href="src/label_studio_sdk/projects/client.py#L598-L954">update</a>(...) -> LseProjectResponse</code></summary>
+<details><summary><code>client.projects.<a href="src/label_studio_sdk/projects/client.py#L599-L969">update</a>(...) -> LseProjectResponse</code></summary>
 <dl>
 <dd>
 
@@ -13141,6 +13141,28 @@ Metric used to evaluate annotators. Defaults to gt_agreement.
 <dl>
 <dd>
 
+**low_agreement_dimensions:** `typing.Optional[typing.List[str]]` — Names of the dimensions Low Agreement Resolution counts when low_agreement_source is specific_dimensions.
+    
+</dd>
+</dl>
+
+<dl>
+<dd>
+
+**low_agreement_source:** `typing.Optional[LowAgreementSourceEnum]` 
+
+Which agreement Low Agreement Resolution compares with agreement_threshold: overall agreement, the lowest of any dimension, or the lowest of the dimensions in low_agreement_dimensions.
+
+* `overall` - Overall agreement
+* `any_dimension` - Any dimension
+* `specific_dimensions` - Specific dimensions
+    
+</dd>
+</dl>
+
+<dl>
+<dd>
+
 **max_additional_annotators_assignable:** `typing.Optional[int]` — Maximum additional annotators
     
 </dd>
@@ -13401,7 +13423,7 @@ Metric used to evaluate annotators. Defaults to gt_agreement.
 </dl>
 </details>
 
-<details><summary><code>client.projects.<a href="src/label_studio_sdk/projects/client.py#L956-L986">list_unique_annotators</a>(...) -> typing.List[UserSimple]</code></summary>
+<details><summary><code>client.projects.<a href="src/label_studio_sdk/projects/client.py#L971-L1001">list_unique_annotators</a>(...) -> typing.List[UserSimple]</code></summary>
 <dl>
 <dd>
 
@@ -13474,7 +13496,7 @@ client.projects.list_unique_annotators(
 </dl>
 </details>
 
-<details><summary><code>client.projects.<a href="src/label_studio_sdk/projects/client.py#L988-L1061">duplicate</a>(...) -> DuplicateProjectsResponse</code></summary>
+<details><summary><code>client.projects.<a href="src/label_studio_sdk/projects/client.py#L1003-L1076">duplicate</a>(...) -> DuplicateProjectsResponse</code></summary>
 <dl>
 <dd>
 
@@ -13601,7 +13623,7 @@ What to Duplicate (Project configuration only / Project configuration and tasks)
 </dl>
 </details>
 
-<details><summary><code>client.projects.<a href="src/label_studio_sdk/projects/client.py#L1063-L1189">import_tasks</a>(...) -> ImportTasksProjectsResponse</code></summary>
+<details><summary><code>client.projects.<a href="src/label_studio_sdk/projects/client.py#L1078-L1204">import_tasks</a>(...) -> ImportTasksProjectsResponse</code></summary>
 <dl>
 <dd>
 
@@ -13778,7 +13800,7 @@ client.projects.import_tasks(
 </dl>
 </details>
 
-<details><summary><code>client.projects.<a href="src/label_studio_sdk/projects/client.py#L1191-L1234">import_predictions</a>(...) -> ImportPredictionsProjectsResponse</code></summary>
+<details><summary><code>client.projects.<a href="src/label_studio_sdk/projects/client.py#L1206-L1249">import_predictions</a>(...) -> ImportPredictionsProjectsResponse</code></summary>
 <dl>
 <dd>
 
@@ -13869,7 +13891,7 @@ client.projects.import_predictions(
 </dl>
 </details>
 
-<details><summary><code>client.projects.<a href="src/label_studio_sdk/projects/client.py#L1236-L1289">check_interface_compatibility</a>(...) -> InterfaceCompatibilityResponse</code></summary>
+<details><summary><code>client.projects.<a href="src/label_studio_sdk/projects/client.py#L1251-L1304">check_interface_compatibility</a>(...) -> InterfaceCompatibilityResponse</code></summary>
 <dl>
 <dd>
 
@@ -13965,7 +13987,7 @@ client.projects.check_interface_compatibility(
 </dl>
 </details>
 
-<details><summary><code>client.projects.<a href="src/label_studio_sdk/projects/client.py#L1291-L1328">validate_label_config</a>(...) -> ProjectLabelConfig</code></summary>
+<details><summary><code>client.projects.<a href="src/label_studio_sdk/projects/client.py#L1306-L1343">validate_label_config</a>(...) -> ProjectLabelConfig</code></summary>
 <dl>
 <dd>
 

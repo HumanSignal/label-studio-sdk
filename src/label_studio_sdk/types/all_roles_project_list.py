@@ -12,6 +12,7 @@ from .annotator_evaluation_metric_enum import AnnotatorEvaluationMetricEnum
 from .assignment_settings import AssignmentSettings
 from .blueprint_list import BlueprintList
 from .control_tag_weight import ControlTagWeight
+from .low_agreement_source_enum import LowAgreementSourceEnum
 from .project_sampling_enum import ProjectSamplingEnum
 from .review_settings import ReviewSettings
 from .skip_queue_enum import SkipQueueEnum
@@ -221,6 +222,20 @@ class AllRolesProjectList(UncheckedBaseModel):
     label_config: typing.Optional[str] = pydantic.Field(default=None)
     """
     Labeling Configuration
+    """
+
+    low_agreement_dimensions: typing.Optional[typing.List[str]] = pydantic.Field(default=None)
+    """
+    Names of the dimensions Low Agreement Resolution counts when low_agreement_source is specific_dimensions.
+    """
+
+    low_agreement_source: typing.Optional[LowAgreementSourceEnum] = pydantic.Field(default=None)
+    """
+    Which agreement Low Agreement Resolution compares with agreement_threshold: overall agreement, the lowest of any dimension, or the lowest of the dimensions in low_agreement_dimensions.
+    
+    * `overall` - Overall agreement
+    * `any_dimension` - Any dimension
+    * `specific_dimensions` - Specific dimensions
     """
 
     max_additional_annotators_assignable: typing.Optional[int] = pydantic.Field(default=None)

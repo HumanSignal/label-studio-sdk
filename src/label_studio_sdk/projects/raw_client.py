@@ -22,6 +22,7 @@ from ..types.collection_mode_enum import CollectionModeEnum
 from ..types.control_tag_weight_request import ControlTagWeightRequest
 from ..types.import_api_request import ImportApiRequest
 from ..types.interface_compatibility_response import InterfaceCompatibilityResponse
+from ..types.low_agreement_source_enum import LowAgreementSourceEnum
 from ..types.lse_project_create import LseProjectCreate
 from ..types.lse_project_response import LseProjectResponse
 from ..types.paginated_all_roles_project_list_list import PaginatedAllRolesProjectListList
@@ -689,6 +690,8 @@ class RawProjectsClient:
         is_published: typing.Optional[bool] = OMIT,
         is_skill_assessment: typing.Optional[bool] = OMIT,
         label_config: typing.Optional[str] = OMIT,
+        low_agreement_dimensions: typing.Optional[typing.Sequence[str]] = OMIT,
+        low_agreement_source: typing.Optional[LowAgreementSourceEnum] = OMIT,
         max_additional_annotators_assignable: typing.Optional[int] = OMIT,
         max_extra_annotations: typing.Optional[int] = OMIT,
         maximum_annotations: typing.Optional[int] = OMIT,
@@ -831,6 +834,16 @@ class RawProjectsClient:
 
         label_config : typing.Optional[str]
             Labeling Configuration
+
+        low_agreement_dimensions : typing.Optional[typing.Sequence[str]]
+            Names of the dimensions Low Agreement Resolution counts when low_agreement_source is specific_dimensions.
+
+        low_agreement_source : typing.Optional[LowAgreementSourceEnum]
+            Which agreement Low Agreement Resolution compares with agreement_threshold: overall agreement, the lowest of any dimension, or the lowest of the dimensions in low_agreement_dimensions.
+
+            * `overall` - Overall agreement
+            * `any_dimension` - Any dimension
+            * `specific_dimensions` - Specific dimensions
 
         max_additional_annotators_assignable : typing.Optional[int]
             Maximum additional annotators
@@ -979,6 +992,8 @@ class RawProjectsClient:
                 "is_published": is_published,
                 "is_skill_assessment": is_skill_assessment,
                 "label_config": label_config,
+                "low_agreement_dimensions": low_agreement_dimensions,
+                "low_agreement_source": low_agreement_source,
                 "max_additional_annotators_assignable": max_additional_annotators_assignable,
                 "max_extra_annotations": max_extra_annotations,
                 "maximum_annotations": maximum_annotations,
@@ -2151,6 +2166,8 @@ class AsyncRawProjectsClient:
         is_published: typing.Optional[bool] = OMIT,
         is_skill_assessment: typing.Optional[bool] = OMIT,
         label_config: typing.Optional[str] = OMIT,
+        low_agreement_dimensions: typing.Optional[typing.Sequence[str]] = OMIT,
+        low_agreement_source: typing.Optional[LowAgreementSourceEnum] = OMIT,
         max_additional_annotators_assignable: typing.Optional[int] = OMIT,
         max_extra_annotations: typing.Optional[int] = OMIT,
         maximum_annotations: typing.Optional[int] = OMIT,
@@ -2293,6 +2310,16 @@ class AsyncRawProjectsClient:
 
         label_config : typing.Optional[str]
             Labeling Configuration
+
+        low_agreement_dimensions : typing.Optional[typing.Sequence[str]]
+            Names of the dimensions Low Agreement Resolution counts when low_agreement_source is specific_dimensions.
+
+        low_agreement_source : typing.Optional[LowAgreementSourceEnum]
+            Which agreement Low Agreement Resolution compares with agreement_threshold: overall agreement, the lowest of any dimension, or the lowest of the dimensions in low_agreement_dimensions.
+
+            * `overall` - Overall agreement
+            * `any_dimension` - Any dimension
+            * `specific_dimensions` - Specific dimensions
 
         max_additional_annotators_assignable : typing.Optional[int]
             Maximum additional annotators
@@ -2441,6 +2468,8 @@ class AsyncRawProjectsClient:
                 "is_published": is_published,
                 "is_skill_assessment": is_skill_assessment,
                 "label_config": label_config,
+                "low_agreement_dimensions": low_agreement_dimensions,
+                "low_agreement_source": low_agreement_source,
                 "max_additional_annotators_assignable": max_additional_annotators_assignable,
                 "max_extra_annotations": max_extra_annotations,
                 "maximum_annotations": maximum_annotations,
