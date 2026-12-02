@@ -514,6 +514,21 @@ def test_sandbox_fetches_component_files_on_first_use_and_caches_them(tmp_path: 
         assert cached.read_bytes() == b"export const ImageCanvas = 1;"
 
 
+def test_sandbox_fetches_the_gzipped_ocr_model_component_asset(tmp_path: Path) -> None:
+    # FIT-3630: DocumentCanvas OCR loads its English model from components/assets/eng.traineddata.<hash>.gz.
+    requests: list[httpx.Request] = []
+    model = b"\x1f\x8b\x08\x00model"
+    files = {"/react-app/editor-standalone/components/assets/eng.traineddata.CYZ2qwst.gz": model}
+    client, server = _component_server(tmp_path, _component_upstream(requests, files))
+    with client, server:
+        base = f"{server.sandbox_origin}/{server.sandbox_capability}/components"
+        response = httpx.get(f"{base}/assets/eng.traineddata.CYZ2qwst.gz")
+        assert response.status_code == 200
+        assert response.content == model
+        assert response.headers["Content-Type"] == "application/gzip"
+        assert "Content-Encoding" not in response.headers
+
+
 def test_sandbox_serves_components_manifest_only_from_the_snapshot(tmp_path: Path) -> None:
     requests: list[httpx.Request] = []
     client, server = _component_server(

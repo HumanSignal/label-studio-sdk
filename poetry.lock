@@ -571,14 +571,14 @@ markers = {main = "platform_system == \"Windows\"", dev = "sys_platform == \"win
 
 [[package]]
 name = "datamodel-code-generator"
-version = "0.106.0"
+version = "0.107.0"
 description = "Datamodel Code Generator"
 optional = false
 python-versions = ">=3.11"
 groups = ["main"]
 files = [
-    {file = "datamodel_code_generator-0.106.0-py3-none-any.whl", hash = "sha256:047884e1b7945a9f146937ddb12cd81acef100c511e9421c8c468d91029cd142"},
-    {file = "datamodel_code_generator-0.106.0.tar.gz", hash = "sha256:1e96cdd74bef75562d063a8a06b363cc1bf04817ce89edec9eb3d980fdc50e63"},
+    {file = "datamodel_code_generator-0.107.0-py3-none-any.whl", hash = "sha256:3f4db44d66b73d7096f87170b36e99c8587be5344796d73ba6e08fb2baf9bbf8"},
+    {file = "datamodel_code_generator-0.107.0.tar.gz", hash = "sha256:67dc1840b470850984ecdb0bed1f64aaa9c44c47e834904e080553b725104b75"},
 ]
 
 [package.dependencies]

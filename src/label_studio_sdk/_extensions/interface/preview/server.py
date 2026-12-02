@@ -28,7 +28,8 @@ _PERMISSION_DENIED_FALLBACK = "You do not have permission to perform this action
 # Interface Components files the sandbox may fetch on first use (FIT-3237): content-hashed chunks, CSS,
 # workers and wasm (`<name>.<hash>.<ext>`, also under assets/) and the Phosphor icon chunks
 # (`icons/<Name>.js`). The components manifest is never fetched here; it comes from the verified snapshot.
-_COMPONENT_FILE_RE = re.compile(r"(?:assets/)?[\w.-]+\.[A-Za-z0-9_-]{8}\.(?:js|css|wasm)|icons/[A-Z][A-Za-z0-9]*\.js")
+# `.gz`: DocumentCanvas OCR fetches its gzipped English model as a component asset (FIT-3630).
+_COMPONENT_FILE_RE = re.compile(r"(?:assets/)?[\w.-]+\.[A-Za-z0-9_-]{8}\.(?:js|css|wasm|gz)|icons/[A-Z][A-Za-z0-9]*\.js")
 _MAX_COMPONENT_FILE_BYTES = 64 * 1024 * 1024
 
 
@@ -42,6 +43,8 @@ _WEB_CONTENT_TYPES = {
     ".json": "application/json",
     ".svg": "image/svg+xml",
     ".wasm": "application/wasm",
+    # Served as bytes (no Content-Encoding): the OCR engine un-gzips the model itself.
+    ".gz": "application/gzip",
     ".otf": "font/otf",
     ".ttf": "font/ttf",
     ".woff": "font/woff",
