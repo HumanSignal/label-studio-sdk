@@ -1564,3 +1564,84 @@ class TestSyncAndStartWithInterfaceComponents:
         assert len(created_projects) == 1
         assert created_projects[0]["interface_id"] == 42
         assert created_projects[0]["title"] == "Image IC Project"
+
+
+class TestAudioLabelsAndRoundTripValidation:
+    """Validate audio time-span labels candidates and getResults round-trip consistency."""
+
+    def test_validate_passes_clean_audio_canvas_labels_screen(self, tmp_path: Path) -> None:
+        _require_node_and_npm()
+        screen_file = tmp_path / "Screen.jsx"
+        screen_file.write_text(
+            """
+const FROM_NAME = "labels";
+const TO_NAME = "audio";
+const inputSchema = { type: "object", properties: { audio: { type: "string" } } };
+const outputSchema = {
+  type: "object",
+  properties: {
+    labels: { type: "array", items: { type: "string", enum: ["Event A", "Event B"] } },
+  },
+};
+function AudioEventScreen(props) {
+  const AudioCanvas = window.InterfaceComponents.AudioCanvas;
+  return <AudioCanvas src={props.task?.data?.audio} fromName={FROM_NAME} toName={TO_NAME} regions={props.regions} />;
+}
+function parseResults(results) {
+  const regions = (results || [])
+    .filter((r) => r.type === "labels" && r.to_name === TO_NAME && typeof r.value?.start === "number" && typeof r.value?.end === "number" && typeof r.value?.text !== "string")
+    .map((r) => ({ id: r.id, type: "labels", labels: r.value.labels || [], _fromName: r.from_name, _toName: r.to_name, _value: { start: r.value.start, end: r.value.end, channel: r.value.channel ?? 0 } }));
+  return { regions, relations: [] };
+}
+function getResults(regions) {
+  return (regions || []).map((r) => ({
+    id: r.id,
+    from_name: r._fromName || FROM_NAME,
+    to_name: r._toName || TO_NAME,
+    type: "labels",
+    value: { ...r._value, labels: r.labels || [] },
+    origin: "manual",
+  }));
+}
+({ default: AudioEventScreen, specVersion: 1, inputSchema, outputSchema, parseResults, getResults })
+""",
+            encoding="utf-8",
+        )
+        result = runner.invoke(interface_cli.app, ["validate", str(screen_file), "--json"])
+        assert result.exit_code == 0, result.output
+        payload = json.loads(result.output[result.output.index("{") :])
+        assert payload["ok"] is True
+        assert payload["errors"] == []
+
+    def test_validate_rejects_screen_whose_get_results_drops_parsed_regions(self, tmp_path: Path) -> None:
+        _require_node_and_npm()
+        screen_file = tmp_path / "Screen.jsx"
+        screen_file.write_text(
+            """
+const outputSchema = {
+  type: "object",
+  properties: {
+    labels: { type: "array", items: { type: "string", enum: ["Event A"] } },
+  },
+};
+function BrokenRoundTripScreen() {
+  return <div />;
+}
+function parseResults(results) {
+  return {
+    regions: (results || []).map((r) => ({ id: r.id, type: "choices", labels: ["Event A"], _hasCoords: false })),
+    relations: [],
+  };
+}
+function getResults(regions) {
+  return (regions || []).filter((r) => r._hasCoords !== false);
+}
+({ default: BrokenRoundTripScreen, specVersion: 1, outputSchema, parseResults, getResults })
+""",
+            encoding="utf-8",
+        )
+        result = runner.invoke(interface_cli.app, ["validate", str(screen_file), "--json"])
+        assert result.exit_code != 0, result.output
+        payload = json.loads(result.output[result.output.index("{") :])
+        assert payload["ok"] is False
+        assert any("round-trip" in e["message"].lower() for e in payload["errors"])

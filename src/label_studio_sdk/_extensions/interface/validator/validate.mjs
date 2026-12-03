@@ -367,7 +367,7 @@ function validate(source) {
     // annotation results (same mapping the Prompter pipeline uses), and feeds
     // that into parseResults. Catches deserializers that work for hand-built
     // results but not for ones produced by the Prompter.
-    const consistency = validateOutputSchemaConsistency(mod);
+    const consistency = validateOutputSchemaConsistency(mod, source);
     if (!consistency.ok && consistency.error) {
       errors.push({ stage: "consistency", message: consistency.error });
     }
@@ -458,64 +458,107 @@ function generateMockLlmOutput(outputSchema) {
   return mock;
 }
 
-function buildArrayCandidateRegions(fieldKey, labels) {
-  const normalizedLabels = (Array.isArray(labels) ? labels : [labels]).map(String);
-  return [
-    {
-      id: `mock-${fieldKey}`,
-      from_name: fieldKey,
-      to_name: "data",
-      type: "choices",
-      value: { choices: normalizedLabels },
-    },
-    {
-      id: `mock-${fieldKey}`,
-      from_name: fieldKey,
-      to_name: "data",
-      type: "rectanglelabels",
-      value: { x: 10, y: 20, width: 30, height: 40, rotation: 0, rectanglelabels: normalizedLabels },
-    },
-    {
-      id: `mock-${fieldKey}`,
-      from_name: fieldKey,
-      to_name: "data",
-      type: "labels",
-      value: { start: 0, end: 6, text: "sample", labels: normalizedLabels },
-    },
-    {
-      id: `mock-${fieldKey}`,
-      from_name: fieldKey,
-      to_name: "data",
-      type: "timeserieslabels",
-      value: { start: 0, end: 10, instant: false, timeserieslabels: normalizedLabels },
-    },
-    {
-      id: `mock-${fieldKey}`,
-      from_name: fieldKey,
-      to_name: "data",
-      type: "timelinelabels",
-      value: { ranges: [{ start: 1, end: 5 }], timelinelabels: normalizedLabels },
-    },
-    {
-      id: `mock-${fieldKey}`,
-      from_name: fieldKey,
-      to_name: "data",
-      type: "taxonomy",
-      value: { taxonomy: [normalizedLabels] },
-    },
-    {
-      id: `mock-${fieldKey}`,
-      from_name: fieldKey,
-      to_name: "data",
-      type: "ranker",
-      value: { ranker: { default: normalizedLabels } },
-    },
-  ];
+function inferCandidateToNames(mod, source) {
+  const names = new Set();
+  const inputProps = mod?.inputSchema?.properties;
+  if (inputProps && typeof inputProps === "object") {
+    for (const key of Object.keys(inputProps)) names.add(key);
+  }
+  const paramProps = mod?.paramsSchema?.properties;
+  if (paramProps && typeof paramProps === "object") {
+    for (const [key, def] of Object.entries(paramProps)) {
+      if (/(?:field|toname)$/i.test(key) && typeof def?.default === "string" && def.default.trim()) {
+        names.add(def.default.trim());
+      }
+    }
+  }
+  if (typeof source === "string") {
+    for (const re of [
+      /\bto_name\s*:\s*["']([^"']+)["']/g,
+      /\btoName\s*[:=]\s*["']([^"']+)["']/g,
+      /\bTO_NAME\s*=\s*["']([^"']+)["']/g,
+    ]) {
+      let m;
+      while ((m = re.exec(source)) !== null) {
+        if (m[1]) names.add(m[1]);
+      }
+    }
+  }
+  names.add("data");
+  return [...names];
 }
 
-function outputToLsRegions(llmOutput, outputSchema, parseResults) {
+function buildArrayCandidateRegions(fieldKey, labels, toNames = ["data"]) {
+  const normalizedLabels = (Array.isArray(labels) ? labels : [labels]).map(String);
+  const targetNames = toNames.length > 0 ? toNames : ["data"];
+  const candidates = [];
+  for (const toName of targetNames) {
+    candidates.push(
+      {
+        id: `mock-${fieldKey}`,
+        from_name: fieldKey,
+        to_name: toName,
+        type: "choices",
+        value: { choices: normalizedLabels },
+      },
+      {
+        id: `mock-${fieldKey}`,
+        from_name: fieldKey,
+        to_name: toName,
+        type: "labels",
+        value: { start: 0, end: 5, channel: 0, labels: normalizedLabels },
+      },
+      {
+        id: `mock-${fieldKey}`,
+        from_name: fieldKey,
+        to_name: toName,
+        type: "rectanglelabels",
+        value: { x: 10, y: 20, width: 30, height: 40, rotation: 0, rectanglelabels: normalizedLabels },
+      },
+      {
+        id: `mock-${fieldKey}`,
+        from_name: fieldKey,
+        to_name: toName,
+        type: "labels",
+        value: { start: 0, end: 6, text: "sample", labels: normalizedLabels },
+      },
+      {
+        id: `mock-${fieldKey}`,
+        from_name: fieldKey,
+        to_name: toName,
+        type: "timeserieslabels",
+        value: { start: 0, end: 10, instant: false, timeserieslabels: normalizedLabels },
+      },
+      {
+        id: `mock-${fieldKey}`,
+        from_name: fieldKey,
+        to_name: toName,
+        type: "timelinelabels",
+        value: { ranges: [{ start: 1, end: 5 }], timelinelabels: normalizedLabels },
+      },
+      {
+        id: `mock-${fieldKey}`,
+        from_name: fieldKey,
+        to_name: toName,
+        type: "taxonomy",
+        value: { taxonomy: [normalizedLabels] },
+      },
+      {
+        id: `mock-${fieldKey}`,
+        from_name: fieldKey,
+        to_name: toName,
+        type: "ranker",
+        value: { ranker: { default: normalizedLabels } },
+      },
+    );
+  }
+  return candidates;
+}
+
+function outputToLsRegions(llmOutput, outputSchema, parseResults, getResults, toNames = ["data"]) {
   const properties = outputSchema?.properties;
   if (!properties || !llmOutput) return [];
+  const defaultToName = toNames[0] ?? "data";
   const regions = [];
   for (const [fieldKey, fieldDef] of Object.entries(properties)) {
     const value = llmOutput[fieldKey];
@@ -524,7 +567,7 @@ function outputToLsRegions(llmOutput, outputSchema, parseResults) {
     if (Array.isArray(fieldType)) fieldType = fieldType.find((t) => t !== "null") ?? "string";
     const lsType = fieldDef["x-ls-type"];
     const hasEnum = Array.isArray(fieldDef.enum) && fieldDef.enum.length > 0;
-    const region = { id: `mock-${fieldKey}`, from_name: fieldKey, to_name: "data" };
+    const region = { id: `mock-${fieldKey}`, from_name: fieldKey, to_name: defaultToName };
 
     if (lsType === "rating") {
       region.type = "rating";
@@ -554,21 +597,35 @@ function outputToLsRegions(llmOutput, outputSchema, parseResults) {
       region.type = "choices";
       region.value = { choices: [value === true ? "True" : value === false ? "False" : String(value)] };
     } else if (fieldType === "array") {
-      const candidates = buildArrayCandidateRegions(fieldKey, value);
+      const candidates = buildArrayCandidateRegions(fieldKey, value, toNames);
       let chosen = candidates[0];
       if (lsType !== "choices" && typeof parseResults === "function") {
+        let fallbackParsed = null;
         for (const candidate of candidates) {
           try {
             const parsed = parseResults([candidate]);
             const parsedRegions = Array.isArray(parsed) ? parsed : (parsed?.regions ?? []);
             if (parsedRegions.length > 0) {
-              chosen = candidate;
-              break;
+              if (!fallbackParsed) fallbackParsed = candidate;
+              if (typeof getResults === "function") {
+                const parsedRelations = Array.isArray(parsed) ? [] : (parsed?.relations ?? []);
+                const reSerialized = getResults(parsedRegions, parsedRelations);
+                if (Array.isArray(reSerialized) && reSerialized.length > 0) {
+                  chosen = candidate;
+                  fallbackParsed = null;
+                  break;
+                }
+              } else {
+                chosen = candidate;
+                fallbackParsed = null;
+                break;
+              }
             }
           } catch {
             // Try next candidate shape
           }
         }
+        if (fallbackParsed) chosen = fallbackParsed;
       }
       regions.push(chosen);
       continue;
@@ -581,9 +638,10 @@ function outputToLsRegions(llmOutput, outputSchema, parseResults) {
   return regions;
 }
 
-function validateOutputSchemaConsistency(mod) {
+function validateOutputSchemaConsistency(mod, source) {
   const outputSchema = mod.outputSchema;
   const parseResults = mod.parseResults;
+  const getResults = mod.getResults;
   if (!outputSchema || typeof outputSchema !== "object" || typeof parseResults !== "function") {
     return { ok: true, skipped: true };
   }
@@ -593,7 +651,8 @@ function validateOutputSchemaConsistency(mod) {
   const testedFields = Object.keys(mockLlmOutput);
   if (testedFields.length === 0) return { ok: true, skipped: true };
 
-  const mockResults = outputToLsRegions(mockLlmOutput, outputSchema, parseResults);
+  const toNames = inferCandidateToNames(mod, source);
+  const mockResults = outputToLsRegions(mockLlmOutput, outputSchema, parseResults, getResults, toNames);
   if (mockResults.length === 0) {
     return {
       ok: false,
@@ -610,11 +669,29 @@ function validateOutputSchemaConsistency(mod) {
     };
   }
   const regions = Array.isArray(parsed) ? parsed : (parsed?.regions ?? []);
+  const relations = Array.isArray(parsed) ? [] : (parsed?.relations ?? []);
   if (regions.length === 0 && mockResults.length > 0) {
     return {
       ok: false,
       error: `parseResults returned 0 regions for ${mockResults.length} annotation results. parseResults must return \`{ regions: [...] }\` with one region per annotation result. Each result has from_name matching an outputSchema key — handle: ${testedFields.join(", ")}.`,
     };
+  }
+  if (typeof getResults === "function" && regions.length > 0) {
+    let reSerialized;
+    try {
+      reSerialized = getResults(regions, relations);
+    } catch (err) {
+      return {
+        ok: false,
+        error: `getResults crashed when re-serializing parsed outputSchema results: ${err instanceof Error ? err.message : String(err)}.`,
+      };
+    }
+    if (!Array.isArray(reSerialized) || reSerialized.length === 0) {
+      return {
+        ok: false,
+        error: `Annotation round-trip failed: parseResults produced ${regions.length} region(s) for outputSchema fields (${testedFields.join(", ")}), but getResults serialized 0 results back. Ensure parsed regions preserve all fields required by getResults.`,
+      };
+    }
   }
   return { ok: true };
 }
