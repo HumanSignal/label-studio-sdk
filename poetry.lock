@@ -571,14 +571,14 @@ markers = {main = "platform_system == \"Windows\"", dev = "sys_platform == \"win
 
 [[package]]
 name = "datamodel-code-generator"
-version = "0.107.0"
+version = "0.108.0"
 description = "Datamodel Code Generator"
 optional = false
 python-versions = ">=3.11"
 groups = ["main"]
 files = [
-    {file = "datamodel_code_generator-0.107.0-py3-none-any.whl", hash = "sha256:3f4db44d66b73d7096f87170b36e99c8587be5344796d73ba6e08fb2baf9bbf8"},
-    {file = "datamodel_code_generator-0.107.0.tar.gz", hash = "sha256:67dc1840b470850984ecdb0bed1f64aaa9c44c47e834904e080553b725104b75"},
+    {file = "datamodel_code_generator-0.108.0-py3-none-any.whl", hash = "sha256:853fd1a0c5c94405962d3f954d4b5eacc1cf84e23c11b5695e6135168389748e"},
+    {file = "datamodel_code_generator-0.108.0.tar.gz", hash = "sha256:48eb358c61bc6f7086e07339797fbcfe4a5eed4c555bf8a4ed2d6cbdf7d7df26"},
 ]
 
 [package.dependencies]
@@ -618,14 +618,14 @@ watch = ["watchfiles (>=1.1)"]
 
 [[package]]
 name = "doclang"
-version = "0.10.1"
+version = "0.11.0"
 description = "DocLang reference toolkit"
 optional = false
 python-versions = ">=3.10"
 groups = ["main"]
 files = [
-    {file = "doclang-0.10.1-py3-none-any.whl", hash = "sha256:8c5c0b2d892fd01bb05dc9e1158720cc5a652b56592681523c590ceff94faeee"},
-    {file = "doclang-0.10.1.tar.gz", hash = "sha256:c0efb5be0986b89c4f0f7f1472f3d310f78e7f0e29717c0477b64f7e622372e8"},
+    {file = "doclang-0.11.0-py3-none-any.whl", hash = "sha256:5ed135da821d9a238debd564135995f357c4f7be767dc0b71f36329ba272c5d5"},
+    {file = "doclang-0.11.0.tar.gz", hash = "sha256:f360ef8433e789d393d0bcdd731c9bef0c74a80518cb6321aaf7bb7142a727a4"},
 ]
 
 [package.dependencies]
@@ -881,14 +881,14 @@ httpx = ">=0.27.0"
 
 [[package]]
 name = "idna"
-version = "3.20"
+version = "3.21"
 description = "Internationalized Domain Names in Applications (IDNA)"
 optional = false
-python-versions = ">=3.9"
+python-versions = ">=3.10"
 groups = ["main", "dev"]
 files = [
-    {file = "idna-3.20-py3-none-any.whl", hash = "sha256:ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c"},
-    {file = "idna-3.20.tar.gz", hash = "sha256:a7db850025b95ded1eae8a46181a1a6c56c92c96f0e2b005d9ff8dc0210cab44"},
+    {file = "idna-3.21-py3-none-any.whl", hash = "sha256:387ab0bbea1ee7a196ea5b24eb007bad0242cc3127fe96713939942bc9e720d7"},
+    {file = "idna-3.21.tar.gz", hash = "sha256:13c8b14853c5c336eaab526f3390817e9c8fcd8fa175abdd1a7480a5c94f99cb"},
 ]
 
 [package.extras]

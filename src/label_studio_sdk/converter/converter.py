@@ -789,6 +789,8 @@ class Converter(object):
         images, categories, annotations = [], [], []
         categories, category_name_to_id = self._get_labels()
         categories, category_name_to_id = update_categories_for_keypoints(categories, category_name_to_id, self._schema)
+        kp_order = build_kp_order(self._schema)
+        kp_order_warned = False
         data_key = self._data_keys[0]
         item_iterator = (
             self.iter_from_dir(input_data)
@@ -934,8 +936,7 @@ class Converter(object):
 
                 if os.getenv("LABEL_STUDIO_FORCE_ANNOTATOR_EXPORT"):
                     annotations[-1].update({"annotator": get_annotator(item)})
-            if keypoint_labels:
-                kp_order = build_kp_order(self._schema)
+            if keypoint_labels and kp_order:
                 annotations.append(process_keypoints_for_coco(
                     keypoint_labels,
                     kp_order,
@@ -943,6 +944,13 @@ class Converter(object):
                     image_id=image_id,
                     category_name_to_id=category_name_to_id,
                 ))
+            elif keypoint_labels and not kp_order_warned:
+                # COCO keypoints need a fixed order, taken from Label model_index. Without it, export the boxes
+                # and polygons and leave the keypoints out, as YOLO does, instead of failing the whole export.
+                logger.warning(
+                    "KeyPointLabels have no model_index attributes: keypoints are left out of the COCO export"
+                )
+                kp_order_warned = True
 
         with io.open(output_file, mode="w", encoding="utf8") as fout:
             json.dump(
@@ -1305,6 +1313,9 @@ class Converter(object):
                     else ("labels" if "labels" in bbox else None)
                 )
                 if key is None or len(bbox[key]) == 0:
+                    continue
+                # Results from all tags are merged: a Labels result can be a polygon or a keypoint, not a box
+                if not all(k in bbox for k in ("x", "y", "width", "height")):
                     continue
 
                 name = bbox[key][0]
