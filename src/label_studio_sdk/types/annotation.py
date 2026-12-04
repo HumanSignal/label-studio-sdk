@@ -17,6 +17,11 @@ class Annotation(UncheckedBaseModel):
     if present, preventing N+1 queries. Use .with_state() on your queryset.
     """
 
+    asked_dimensions: typing.Optional[typing.List[str]] = pydantic.Field(default=None)
+    """
+    Names of the dimensions the annotator was asked, for a partial annotation. Null for a full annotation
+    """
+
     bulk_created: typing.Optional[bool] = pydantic.Field(default=None)
     """
     Annotation was created in bulk mode

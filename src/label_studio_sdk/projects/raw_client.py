@@ -691,6 +691,7 @@ class RawProjectsClient:
         is_skill_assessment: typing.Optional[bool] = OMIT,
         label_config: typing.Optional[str] = OMIT,
         low_agreement_dimensions: typing.Optional[typing.Sequence[str]] = OMIT,
+        low_agreement_partial_annotations: typing.Optional[bool] = OMIT,
         low_agreement_source: typing.Optional[LowAgreementSourceEnum] = OMIT,
         max_additional_annotators_assignable: typing.Optional[int] = OMIT,
         max_extra_annotations: typing.Optional[int] = OMIT,
@@ -837,6 +838,9 @@ class RawProjectsClient:
 
         low_agreement_dimensions : typing.Optional[typing.Sequence[str]]
             Names of the dimensions Low Agreement Resolution counts when low_agreement_source is specific_dimensions.
+
+        low_agreement_partial_annotations : typing.Optional[bool]
+            On Interfaces projects with a dimension source, an additional annotator from Low Agreement Resolution is asked only the dimensions still below agreement_threshold. Off: they answer every question.
 
         low_agreement_source : typing.Optional[LowAgreementSourceEnum]
             Which agreement Low Agreement Resolution compares with agreement_threshold: overall agreement, the lowest of any dimension, or the lowest of the dimensions in low_agreement_dimensions.
@@ -993,6 +997,7 @@ class RawProjectsClient:
                 "is_skill_assessment": is_skill_assessment,
                 "label_config": label_config,
                 "low_agreement_dimensions": low_agreement_dimensions,
+                "low_agreement_partial_annotations": low_agreement_partial_annotations,
                 "low_agreement_source": low_agreement_source,
                 "max_additional_annotators_assignable": max_additional_annotators_assignable,
                 "max_extra_annotations": max_extra_annotations,
@@ -2167,6 +2172,7 @@ class AsyncRawProjectsClient:
         is_skill_assessment: typing.Optional[bool] = OMIT,
         label_config: typing.Optional[str] = OMIT,
         low_agreement_dimensions: typing.Optional[typing.Sequence[str]] = OMIT,
+        low_agreement_partial_annotations: typing.Optional[bool] = OMIT,
         low_agreement_source: typing.Optional[LowAgreementSourceEnum] = OMIT,
         max_additional_annotators_assignable: typing.Optional[int] = OMIT,
         max_extra_annotations: typing.Optional[int] = OMIT,
@@ -2313,6 +2319,9 @@ class AsyncRawProjectsClient:
 
         low_agreement_dimensions : typing.Optional[typing.Sequence[str]]
             Names of the dimensions Low Agreement Resolution counts when low_agreement_source is specific_dimensions.
+
+        low_agreement_partial_annotations : typing.Optional[bool]
+            On Interfaces projects with a dimension source, an additional annotator from Low Agreement Resolution is asked only the dimensions still below agreement_threshold. Off: they answer every question.
 
         low_agreement_source : typing.Optional[LowAgreementSourceEnum]
             Which agreement Low Agreement Resolution compares with agreement_threshold: overall agreement, the lowest of any dimension, or the lowest of the dimensions in low_agreement_dimensions.
@@ -2469,6 +2478,7 @@ class AsyncRawProjectsClient:
                 "is_skill_assessment": is_skill_assessment,
                 "label_config": label_config,
                 "low_agreement_dimensions": low_agreement_dimensions,
+                "low_agreement_partial_annotations": low_agreement_partial_annotations,
                 "low_agreement_source": low_agreement_source,
                 "max_additional_annotators_assignable": max_additional_annotators_assignable,
                 "max_extra_annotations": max_extra_annotations,

@@ -12797,7 +12797,7 @@ client.projects.delete(
 </dl>
 </details>
 
-<details><summary><code>client.projects.<a href="src/label_studio_sdk/projects/client.py#L599-L969">update</a>(...) -> LseProjectResponse</code></summary>
+<details><summary><code>client.projects.<a href="src/label_studio_sdk/projects/client.py#L599-L974">update</a>(...) -> LseProjectResponse</code></summary>
 <dl>
 <dd>
 
@@ -13149,6 +13149,14 @@ Metric used to evaluate annotators. Defaults to gt_agreement.
 <dl>
 <dd>
 
+**low_agreement_partial_annotations:** `typing.Optional[bool]` — On Interfaces projects with a dimension source, an additional annotator from Low Agreement Resolution is asked only the dimensions still below agreement_threshold. Off: they answer every question.
+    
+</dd>
+</dl>
+
+<dl>
+<dd>
+
 **low_agreement_source:** `typing.Optional[LowAgreementSourceEnum]` 
 
 Which agreement Low Agreement Resolution compares with agreement_threshold: overall agreement, the lowest of any dimension, or the lowest of the dimensions in low_agreement_dimensions.
@@ -13423,7 +13431,7 @@ Which agreement Low Agreement Resolution compares with agreement_threshold: over
 </dl>
 </details>
 
-<details><summary><code>client.projects.<a href="src/label_studio_sdk/projects/client.py#L971-L1001">list_unique_annotators</a>(...) -> typing.List[UserSimple]</code></summary>
+<details><summary><code>client.projects.<a href="src/label_studio_sdk/projects/client.py#L976-L1006">list_unique_annotators</a>(...) -> typing.List[UserSimple]</code></summary>
 <dl>
 <dd>
 
@@ -13496,7 +13504,7 @@ client.projects.list_unique_annotators(
 </dl>
 </details>
 
-<details><summary><code>client.projects.<a href="src/label_studio_sdk/projects/client.py#L1003-L1076">duplicate</a>(...) -> DuplicateProjectsResponse</code></summary>
+<details><summary><code>client.projects.<a href="src/label_studio_sdk/projects/client.py#L1008-L1081">duplicate</a>(...) -> DuplicateProjectsResponse</code></summary>
 <dl>
 <dd>
 
@@ -13623,7 +13631,7 @@ What to Duplicate (Project configuration only / Project configuration and tasks)
 </dl>
 </details>
 
-<details><summary><code>client.projects.<a href="src/label_studio_sdk/projects/client.py#L1078-L1204">import_tasks</a>(...) -> ImportTasksProjectsResponse</code></summary>
+<details><summary><code>client.projects.<a href="src/label_studio_sdk/projects/client.py#L1083-L1209">import_tasks</a>(...) -> ImportTasksProjectsResponse</code></summary>
 <dl>
 <dd>
 
@@ -13800,7 +13808,7 @@ client.projects.import_tasks(
 </dl>
 </details>
 
-<details><summary><code>client.projects.<a href="src/label_studio_sdk/projects/client.py#L1206-L1249">import_predictions</a>(...) -> ImportPredictionsProjectsResponse</code></summary>
+<details><summary><code>client.projects.<a href="src/label_studio_sdk/projects/client.py#L1211-L1254">import_predictions</a>(...) -> ImportPredictionsProjectsResponse</code></summary>
 <dl>
 <dd>
 
@@ -13891,7 +13899,7 @@ client.projects.import_predictions(
 </dl>
 </details>
 
-<details><summary><code>client.projects.<a href="src/label_studio_sdk/projects/client.py#L1251-L1304">check_interface_compatibility</a>(...) -> InterfaceCompatibilityResponse</code></summary>
+<details><summary><code>client.projects.<a href="src/label_studio_sdk/projects/client.py#L1256-L1309">check_interface_compatibility</a>(...) -> InterfaceCompatibilityResponse</code></summary>
 <dl>
 <dd>
 
@@ -13987,7 +13995,7 @@ client.projects.check_interface_compatibility(
 </dl>
 </details>
 
-<details><summary><code>client.projects.<a href="src/label_studio_sdk/projects/client.py#L1306-L1343">validate_label_config</a>(...) -> ProjectLabelConfig</code></summary>
+<details><summary><code>client.projects.<a href="src/label_studio_sdk/projects/client.py#L1311-L1348">validate_label_config</a>(...) -> ProjectLabelConfig</code></summary>
 <dl>
 <dd>
 

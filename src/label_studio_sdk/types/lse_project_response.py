@@ -128,6 +128,11 @@ class LseProjectResponse(UncheckedBaseModel):
     Runtime contract era for the project custom interface (defaults to 1 when unstamped).
     """
 
+    custom_interface_uses_partial_scope: typing.Optional[bool] = pydantic.Field(default=None)
+    """
+    Whether the saved interface code reads the partialScope prop, so it can ask only the questions in a partial annotation's scope.
+    """
+
     custom_script: typing.Optional[str] = pydantic.Field(default=None)
     """
     Plugins
@@ -222,6 +227,11 @@ class LseProjectResponse(UncheckedBaseModel):
     low_agreement_dimensions: typing.Optional[typing.List[str]] = pydantic.Field(default=None)
     """
     Names of the dimensions Low Agreement Resolution counts when low_agreement_source is specific_dimensions.
+    """
+
+    low_agreement_partial_annotations: typing.Optional[bool] = pydantic.Field(default=None)
+    """
+    On Interfaces projects with a dimension source, an additional annotator from Low Agreement Resolution is asked only the dimensions still below agreement_threshold. Off: they answer every question.
     """
 
     low_agreement_source: typing.Optional[LowAgreementSourceEnum] = pydantic.Field(default=None)
