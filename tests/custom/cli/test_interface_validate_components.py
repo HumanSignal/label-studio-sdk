@@ -93,7 +93,10 @@ const {
 function answerValuesFromRegions(regions) {
   const values = {};
   for (const r of regions || []) {
-    if (r && r.type === "answer" && r.field) {
+    if (!r) continue;
+    if (r._kind === "answer" && r._fromName) {
+      values[r._fromName] = r._value?.choices ?? r._value?.text?.[0] ?? r._value;
+    } else if (r.type === "answer" && r.field) {
       values[r.field] = r.value;
     }
   }
@@ -180,23 +183,33 @@ function Screen({
 }
 
 function getResults(regions = []) {
-  const canvasRegions = (regions || []).filter((r) => r && r.type !== "answer");
-  const answerValues = answerValuesFromRegions(regions);
+  const canvasRegions = (regions || []).filter((r) => r && r.type !== "answer" && r._kind !== "answer");
+  const answerRegions = (regions || [])
+    .filter((r) => r && (r.type === "answer" || r._kind === "answer"))
+    .map((r) => {
+      if (r._kind === "answer") return r;
+      const fieldType = ANSWER_FIELD_TYPES[r.field] || "textarea";
+      return {
+        id: r.id,
+        _kind: "answer",
+        _fromName: r.field,
+        _toName: "image",
+        type: fieldType,
+        _value:
+          fieldType === "choices"
+            ? { choices: Array.isArray(r.value) ? r.value : [r.value] }
+            : { text: [String(r.value ?? "")] },
+      };
+    });
   return [
     ...toImageResults(canvasRegions, { fromName: "objects", toName: "image" }),
-    ...answersToResults(answerValues, ANSWER_FIELDS, { toName: "image" }),
+    ...answersToResults(answerRegions, { fields: ANSWER_FIELDS, toName: "image" }),
   ];
 }
 
 function parseResults(results = []) {
-  const imageRegions = fromImageResults(results, { fromName: "objects" });
-  const answers = resultsToAnswers(results, ANSWER_FIELD_TYPES);
-  const answerRegions = Object.entries(answers || {}).map(([field, value]) => ({
-    id: ANSWER_ID_PREFIX + field,
-    type: "answer",
-    field,
-    value,
-  }));
+  const { answerRegions, rest } = resultsToAnswers(results, { fields: ANSWER_FIELDS });
+  const imageRegions = fromImageResults(rest, { fromName: "objects" });
   return { regions: [...imageRegions, ...answerRegions], relations: [] };
 }
 
@@ -464,11 +477,28 @@ export default ImageCanvas;
 
     answer_form_chunk = """import React from "react";
 
-export function answersToResults(values = {}, fields = [], opts = {}) {
+export function answersToResults(valuesOrRegions = {}, fieldsOrOpts = [], opts = {}) {
+  if (Array.isArray(valuesOrRegions) && fieldsOrOpts && !Array.isArray(fieldsOrOpts)) {
+    const toName = fieldsOrOpts.toName || "task";
+    const out = [];
+    for (const r of valuesOrRegions || []) {
+      if (!r || r._kind !== "answer" || !r._fromName) continue;
+      out.push({
+        id: r.id || `ans_${r._fromName}`,
+        from_name: r._fromName,
+        to_name: r._toName || toName,
+        type: r.type || "textarea",
+        origin: "manual",
+        value: r._value || {},
+      });
+    }
+    return out;
+  }
+  const fields = Array.isArray(fieldsOrOpts) ? fieldsOrOpts : [];
   const toName = opts.toName || "task";
   const out = [];
   for (const field of fields || []) {
-    const val = values ? values[field.name] : undefined;
+    const val = valuesOrRegions ? valuesOrRegions[field.name] : undefined;
     if (val === undefined || val === null || val === "") continue;
     if (field.type === "choices") {
       const choices = Array.isArray(val) ? val : [String(val)];
@@ -495,7 +525,28 @@ export function answersToResults(values = {}, fields = [], opts = {}) {
   return out;
 }
 
-export function resultsToAnswers(results = [], fieldTypes = {}) {
+export function resultsToAnswers(results = [], fieldTypesOrOpts = {}) {
+  if (fieldTypesOrOpts && Array.isArray(fieldTypesOrOpts.fields)) {
+    const known = new Set(fieldTypesOrOpts.fields.map((f) => f.name));
+    const answerRegions = [];
+    const rest = [];
+    for (const res of results || []) {
+      if (res && res.from_name && known.has(res.from_name)) {
+        answerRegions.push({
+          id: res.id || `ans_${res.from_name}`,
+          _kind: "answer",
+          _fromName: res.from_name,
+          _toName: res.to_name || "task",
+          type: res.type || "textarea",
+          _value: res.value || {},
+        });
+      } else if (res) {
+        rest.push(res);
+      }
+    }
+    return { answerRegions, rest };
+  }
+  const fieldTypes = fieldTypesOrOpts || {};
   const out = {};
   for (const res of results || []) {
     if (!res || !res.from_name || !(res.from_name in fieldTypes)) continue;
@@ -817,15 +868,20 @@ class TestValidateInterfaceComponents:
         assert report["errors"] == []
 
     def test_validate_succeeds_on_all_modernized_catalog_screens(self) -> None:
-        """Every modernized system_template_catalog Screen.jsx referencing InterfaceComponents passes validate."""
+        """Every modernized system_template_catalog Screen.jsx referencing InterfaceComponents (and multi-turn) passes validate."""
         _require_node_and_npm()
         catalog_dir = _find_monorepo_path("services/lse/label_studio_enterprise/lse_interfaces/system_template_catalog")
         if catalog_dir is None:
             pytest.skip("system_template_catalog not present in sparse/SDK-only checkout")
 
         screens = sorted(catalog_dir.glob("*/Screen.jsx"))
-        component_screens = [s for s in screens if "InterfaceComponents" in s.read_text(encoding="utf-8")]
-        assert len(component_screens) >= 10
+        component_screens = [
+            s
+            for s in screens
+            if "InterfaceComponents" in s.read_text(encoding="utf-8") or s.parent.name == "multi-turn"
+        ]
+        assert any(s.parent.name == "multi-turn" for s in component_screens)
+        assert len(component_screens) >= 11
 
         failures: list[tuple[str, list[dict[str, Any]]]] = []
         for screen in component_screens:

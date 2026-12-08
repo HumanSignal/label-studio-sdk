@@ -1,5 +1,6 @@
 import base64
 import json
+import shutil
 import sys
 from copy import deepcopy
 from pathlib import Path
@@ -7,11 +8,13 @@ from types import SimpleNamespace
 from typing import Any
 
 import httpx
-import label_studio_sdk
+import pytest
 from .preview_fakes import FakePreviewCache, FakePreviewServer
+from typer.testing import CliRunner
+
+import label_studio_sdk
 from label_studio_sdk._extensions.cli.main import app as root_app
 from label_studio_sdk._extensions.interface import cli as interface_cli
-from typer.testing import CliRunner
 
 runner = CliRunner()
 
@@ -1236,3 +1239,101 @@ def test_pull_writes_scenarios_and_preserves_round_trip(monkeypatch: Any, tmp_pa
     )
     assert empty_pull.exit_code == 0, empty_pull.output
     assert not (empty_dir / "scenarios.js").exists()
+
+
+def test_pull_empty_data_sample_allows_subsequent_sync(monkeypatch: Any, tmp_path: Path) -> None:
+    if shutil.which("node") is None or shutil.which("npm") is None:
+        pytest.skip("node and npm are required for real validator check")
+
+    screen_code = """
+function ImageScreen({ task }) {
+  const image = getField(task.data, "image") || "";
+  return <img src={image} alt="task" />;
+}
+
+({
+  default: ImageScreen,
+  paramsSchema: {
+    type: "object",
+    properties: {
+      imageField: { type: "dataField", default: "image" },
+    },
+  },
+  inputSchema: {
+    type: "object",
+    required: ["image"],
+    properties: {
+      image: { type: "string" },
+    },
+  },
+  outputSchema: {
+    type: "object",
+    properties: {
+      verdict: { type: "string", enum: ["yes", "no"] },
+    },
+  },
+  getResults: (regions = []) =>
+    (regions || []).map((r) => ({
+      id: r.id,
+      from_name: "verdict",
+      to_name: "image",
+      type: "choices",
+      value: { choices: r.labels || [] },
+    })),
+  parseResults: (results = []) => ({
+    regions: (results || []).map((r) => ({
+      id: r.id,
+      type: "choices",
+      labels: r.value?.choices || [],
+    })),
+    relations: [],
+  }),
+})
+""".strip()
+
+    stored: dict[str, Any] = {
+        **deepcopy(DEFAULT_INTERFACE_PAYLOAD),
+        "id": 42,
+        "title": "Images Template",
+        "code": screen_code,
+        "data_sample": {},
+        "versions": [{"id": 1, "code": screen_code, "compiled": "compiled", "createdAt": "2026-01-01T00:00:00Z"}],
+    }
+    posts: list[tuple[str, dict[str, Any]]] = []
+    real_httpx_client = httpx.Client
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET" and request.url.path == "/api/interfaces/42/":
+            return httpx.Response(200, json=stored)
+        if request.method == "POST" and request.url.path == "/api/interfaces/42/append_versions/":
+            body = json.loads(request.content.decode("utf-8"))
+            posts.append((request.url.path, body))
+            return httpx.Response(200, json={**stored, "versions": [*stored["versions"], {"id": 2}]})
+        return httpx.Response(404)
+
+    transport = httpx.MockTransport(handler)
+    monkeypatch.setattr(
+        interface_cli.httpx,
+        "Client",
+        lambda *args, **kwargs: real_httpx_client(*args, transport=transport, **kwargs),
+    )
+
+    bundle_dir = tmp_path / "bundle"
+    pull_res = runner.invoke(
+        interface_cli.app,
+        ["pull", str(bundle_dir), "--id", "42", "--token", "token", "--lse-url", "http://ls"],
+    )
+    assert pull_res.exit_code == 0, pull_res.output
+    assert json.loads((bundle_dir / "task.json").read_text(encoding="utf-8")) == {}
+
+    edited = (bundle_dir / "Screen.jsx").read_text(encoding="utf-8").replace('alt="task"', 'alt="updated"')
+    (bundle_dir / "Screen.jsx").write_text(edited, encoding="utf-8")
+
+    sync_res = runner.invoke(
+        interface_cli.app,
+        ["sync", str(bundle_dir), "--message", "edit", "--token", "token", "--lse-url", "http://ls"],
+    )
+    assert sync_res.exit_code == 0, sync_res.output
+    assert len(posts) == 1
+    assert posts[0][0] == "/api/interfaces/42/append_versions/"
+    assert posts[0][1]["data_sample"] == {}

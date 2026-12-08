@@ -20,8 +20,12 @@
 // and is covered interactively by the playground.
 
 import { readFileSync, existsSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { transform } from "sucrase";
 import { loadHostInterfaceComponentsSync } from "./interface-components-shim.mjs";
+
+const SAME_RESULT_OBJECT_UNIT = String.raw`(?:(?!from_name\s*:)(?:\{(?:[^{}]|\{[^{}]*\})*\}|[^{}]))`;
+const RESULT_TYPE_LITERAL = String.raw`\btype\s*:\s*["']([^"']+)["']`;
 
 const filePath = process.argv[2];
 if (!filePath || !existsSync(filePath)) {
@@ -30,7 +34,7 @@ if (!filePath || !existsSync(filePath)) {
 }
 
 const source = readFileSync(filePath, "utf8");
-const report = validate(source);
+const report = validate(source, { filePath });
 // IMPORTANT: do not call process.exit() here. On non-TTY stdout (i.e. when
 // invoked from another process via pipe), `process.stdout.write` is async and
 // `process.exit` aborts before the OS pipe drains, truncating the JSON at
@@ -193,7 +197,7 @@ function isMatchingDelimiter(opening, closing) {
   );
 }
 
-function validate(source) {
+function validate(source, options = {}) {
   const errors = [];
   const warnings = [];
   const metadata = {};
@@ -372,6 +376,17 @@ function validate(source) {
       errors.push({ stage: "consistency", message: consistency.error });
     }
 
+    // ── layer 7b: sibling task.json schema & envelope sanity ─────────────
+    if (options.filePath) {
+      const taskCheck = validateSiblingTaskJson(mod, options.filePath);
+      if (taskCheck?.error) {
+        errors.push({ stage: "task-data", message: taskCheck.error });
+      }
+      if (taskCheck?.warning) {
+        warnings.push({ stage: "task-data", message: taskCheck.warning });
+      }
+    }
+
     return {
       ok: errors.length === 0,
       errors,
@@ -488,11 +503,21 @@ function inferCandidateToNames(mod, source) {
   return [...names];
 }
 
-function buildArrayCandidateRegions(fieldKey, labels, toNames = ["data"]) {
+function buildArrayCandidateRegions(fieldKey, labels, toNames = ["data"], options = {}) {
   const normalizedLabels = (Array.isArray(labels) ? labels : [labels]).map(String);
   const targetNames = toNames.length > 0 ? toNames : ["data"];
+  const hasItemsEnum = options.hasItemsEnum !== false;
   const candidates = [];
   for (const toName of targetNames) {
+    if (!hasItemsEnum) {
+      candidates.push({
+        id: `mock-${fieldKey}`,
+        from_name: fieldKey,
+        to_name: toName,
+        type: "labels",
+        value: normalizedLabels,
+      });
+    }
     candidates.push(
       {
         id: `mock-${fieldKey}`,
@@ -514,6 +539,13 @@ function buildArrayCandidateRegions(fieldKey, labels, toNames = ["data"]) {
         to_name: toName,
         type: "rectanglelabels",
         value: { x: 10, y: 20, width: 30, height: 40, rotation: 0, rectanglelabels: normalizedLabels },
+      },
+      {
+        id: `mock-${fieldKey}`,
+        from_name: fieldKey,
+        to_name: toName,
+        type: "labels",
+        value: { x: 0, y: 0, z: 0, l: 4.2, w: 1.9, h: 1.6, yaw: 0, pitch: 0, roll: 0, labels: normalizedLabels },
       },
       {
         id: `mock-${fieldKey}`,
@@ -555,10 +587,443 @@ function buildArrayCandidateRegions(fieldKey, labels, toNames = ["data"]) {
   return candidates;
 }
 
-function outputToLsRegions(llmOutput, outputSchema, parseResults, getResults, toNames = ["data"]) {
+function escapeRegExp(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function collectStringConstants(source) {
+  const constants = new Map();
+  const pattern = /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*["']([^"']+)["']\s*;?/g;
+  let match;
+  while ((match = pattern.exec(source || "")) !== null) {
+    constants.set(match[1], match[2]);
+  }
+  return constants;
+}
+
+function resolveKeyExpression(expression, constants) {
+  const keys = [];
+  const literalPattern = /["']([^"']+)["']/g;
+  let literalMatch;
+  while ((literalMatch = literalPattern.exec(expression || "")) !== null) {
+    keys.push(literalMatch[1]);
+  }
+  const withoutLiterals = (expression || "").replace(/["'][^"']*["']/g, "");
+  const identifierPattern = /(?<![.\w$])([A-Za-z_$][\w$]*)/g;
+  let identifierMatch;
+  while ((identifierMatch = identifierPattern.exec(withoutLiterals)) !== null) {
+    const resolved = constants.get(identifierMatch[1]);
+    if (resolved !== undefined) keys.push(resolved);
+  }
+  return keys;
+}
+
+function isSpatialAnnotationResultType(resultType) {
+  return (
+    /^(?:rectanglelabels|keypointlabels|polygonlabels|brushlabels|ellipselabels|videovectorlabels)$/.test(resultType) ||
+    (typeof resultType === "string" && resultType.endsWith("labels") && resultType !== "labels")
+  );
+}
+
+function getResultsTypeOccurrencesForField(fieldKey, source) {
+  if (!fieldKey || !source) return [];
+  const fromName = String.raw`from_name\s*:\s*(?:[^\n,]{0,80}\|\|\s*)?["']${escapeRegExp(fieldKey)}["']`;
+  const unit = SAME_RESULT_OBJECT_UNIT;
+  const found = new Map();
+  const fromNameFirst = new RegExp(`${fromName}${unit}{0,400}?${RESULT_TYPE_LITERAL}`, "gi");
+  for (const match of source.matchAll(fromNameFirst)) {
+    if (!found.has(match.index)) found.set(match.index, match[1]);
+  }
+  const typeFirst = new RegExp(`${RESULT_TYPE_LITERAL}${unit}{0,400}?${fromName}`, "gi");
+  for (const match of source.matchAll(typeFirst)) {
+    const fromNameIndex = match.index + match[0].search(/from_name\s*:/i);
+    if (!found.has(fromNameIndex)) found.set(fromNameIndex, match[1]);
+  }
+  return [...found.entries()].sort(([a], [b]) => a - b).map(([fromNameIndex, type]) => ({ fromNameIndex, type }));
+}
+
+function getResultsOccurrenceForField(fieldKey, source) {
+  const occurrences = getResultsTypeOccurrencesForField(fieldKey, source);
+  return occurrences.find(({ type }) => isSpatialAnnotationResultType(type)) ?? occurrences[0] ?? null;
+}
+
+function getResultsResultTypeForField(fieldKey, source) {
+  return getResultsOccurrenceForField(fieldKey, source)?.type ?? null;
+}
+
+function isNonSpatialChoiceBinding(fieldKey, source) {
+  if (!source) return false;
+  const constants = collectStringConstants(source);
+  const jsxChoicePattern = /<ChoiceGroup\b[^>]*\bfromName\s*=\s*\{?\s*([^,\s>}]+)/g;
+  for (const match of source.matchAll(jsxChoicePattern)) {
+    if (resolveKeyExpression(match[1], constants).includes(fieldKey)) return true;
+  }
+  const helperChoicePattern = /(?:toChoicesResult|fromChoicesResult)\s*\([^)]*\bfromName\s*:\s*([^,\n}]+)/g;
+  for (const match of source.matchAll(helperChoicePattern)) {
+    if (resolveKeyExpression(match[1], constants).includes(fieldKey)) return true;
+  }
+  const answerFieldPattern =
+    /\bname\s*:\s*([^,\n}]+),\s*(?:type|kind)\s*:\s*["'](?:choices|taxonomy|textarea|rating|number|datetime|pairwise|ranker)["']/g;
+  for (const match of source.matchAll(answerFieldPattern)) {
+    if (resolveKeyExpression(match[1], constants).includes(fieldKey)) return true;
+  }
+  if (
+    /\b(?:AnswerForm|answersToResults)\b/.test(source) &&
+    new RegExp(`\\bname\\s*:\\s*["']${escapeRegExp(fieldKey)}["']`).test(source)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function componentBindsFromName(source, componentPattern, fieldKey, constants) {
+  const pattern = new RegExp(`(?:${componentPattern})[\\s\\S]{0,600}?\\bfromName\\s*[:=]\\s*([^,\\n}>]+)`, "g");
+  for (const match of source.matchAll(pattern)) {
+    if (resolveKeyExpression(match[1], constants).includes(fieldKey)) return true;
+  }
+  return false;
+}
+
+function textSpanOutputFieldKey(outputSchema) {
+  const properties = outputSchema?.properties;
+  if (!properties || typeof properties !== "object") return null;
+  for (const [key, definition] of Object.entries(properties)) {
+    const def = definition || {};
+    const searchable = `${key} ${def.title || ""} ${def.description || ""}`;
+    if (
+      /\b(?:ner|entit(?:y|ies)|span|spans|evidence|highlight|highlights|audio|time[- ]?span|waveform|speaker)\b/i.test(
+        searchable,
+      ) &&
+      def.type !== "object"
+    ) {
+      return key;
+    }
+  }
+  return null;
+}
+
+function isComponentCanvasArrayField(fieldKey, source, outputSchema, options) {
+  if (!source || !options.usesComponent(source)) return false;
+  const fieldDef = outputSchema?.properties?.[fieldKey];
+  if (fieldDef?.["x-ls-type"] === "choices") return false;
+  const resultType = getResultsResultTypeForField(fieldKey, source);
+  if (resultType === "choices" || resultType === "number" || resultType === "textarea") return false;
+  if (isNonSpatialChoiceBinding(fieldKey, source)) return false;
+  const constants = collectStringConstants(source);
+  if (componentBindsFromName(source, options.componentPattern, fieldKey, constants)) return true;
+  if (!/\b(?:AnswerForm|ChoiceGroup|TextCanvas|answersToResults|toChoicesResult)\b/.test(source)) {
+    return true;
+  }
+  if (options.allowTextSpanFallback && !/\bTextCanvas\b/.test(source) && textSpanOutputFieldKey(outputSchema) === fieldKey) {
+    return true;
+  }
+  return fieldKey === options.defaultFromName;
+}
+
+function usesAudioCanvasResults(source) {
+  return /\b(?:AudioCanvas|toAudioResults|fromAudioResults)\b/.test(source || "");
+}
+
+function usesImageCanvasResults(source) {
+  return /\b(?:ImageCanvas|toImageResults|fromImageResults)\b/.test(source || "");
+}
+
+function usesScene3DCanvasResults(source) {
+  return /\b(?:Scene3DCanvas|toScene3DResults|fromScene3DResults|toSceneDocumentResults|fromSceneDocumentResults)\b/.test(
+    source || "",
+  );
+}
+
+function isAudioCanvasArrayField(fieldKey, source, outputSchema) {
+  return isComponentCanvasArrayField(fieldKey, source, outputSchema, {
+    usesComponent: usesAudioCanvasResults,
+    componentPattern: "AudioCanvas|toAudioResults|fromAudioResults",
+    defaultFromName: "labels",
+    allowTextSpanFallback: true,
+  });
+}
+
+function isImageCanvasArrayField(fieldKey, source, outputSchema) {
+  return isComponentCanvasArrayField(fieldKey, source, outputSchema, {
+    usesComponent: usesImageCanvasResults,
+    componentPattern: "ImageCanvas|toImageResults|fromImageResults",
+    defaultFromName: "label",
+  });
+}
+
+function isScene3DCanvasArrayField(fieldKey, source, outputSchema) {
+  return isComponentCanvasArrayField(fieldKey, source, outputSchema, {
+    usesComponent: usesScene3DCanvasResults,
+    componentPattern:
+      "Scene3DCanvas|toScene3DResults|fromScene3DResults|toSceneDocumentResults|fromSceneDocumentResults",
+    defaultFromName: "cuboids",
+  });
+}
+
+function resolveImageCanvasSpatialRegion(source, labelList) {
+  const toolsMatch = /<ImageCanvas\b[\s\S]{0,800}?\btools\s*=\s*\{?\s*(\[[^\]]*\]|[A-Za-z_$][\w$]*)\s*\}?/.exec(
+    source || "",
+  );
+  let rawToolsList = toolsMatch?.[1] ?? "";
+  if (rawToolsList && !rawToolsList.startsWith("[")) {
+    const constArrayMatch = new RegExp(`\\b(?:const|let|var)\\s+${escapeRegExp(rawToolsList)}\\s*=\\s*(\\[[^\\]]*\\])`).exec(
+      source || "",
+    );
+    rawToolsList = constArrayMatch?.[1] ?? "";
+  }
+  if (rawToolsList) {
+    const tools = [...rawToolsList.matchAll(/["']([^"']+)["']/g)]
+      .map((m) => m[1])
+      .filter((t) => t !== "pan" && t !== "eraser");
+    if (tools.length === 1) {
+      if (tools[0] === "polygon") {
+        return { type: "polygonlabels", value: { points: [[10, 20], [30, 20], [30, 40]], polygonlabels: labelList } };
+      }
+      if (tools[0] === "ellipse") {
+        return { type: "ellipselabels", value: { x: 10, y: 20, radiusX: 15, radiusY: 10, ellipselabels: labelList } };
+      }
+      if (tools[0] === "keypoint") {
+        return { type: "keypointlabels", value: { x: 10, y: 20, keypointlabels: labelList } };
+      }
+      if (tools[0] === "brush") {
+        return { type: "brushlabels", value: { format: "rle", rle: [0, 0, 0, 0], brushlabels: labelList } };
+      }
+    }
+  }
+  return {
+    type: "rectanglelabels",
+    value: { x: 10, y: 20, width: 30, height: 40, rectanglelabels: labelList },
+  };
+}
+
+function resolveComponentToName(source, componentPattern, fallback, options = {}) {
+  const constants = collectStringConstants(source);
+  const helperRe = new RegExp(`(?:${componentPattern})\\s*\\([\\s\\S]{0,250}?\\btoName\\s*:\\s*([^,\\n}]+)`, "g");
+  for (const helperMatch of (source || "").matchAll(helperRe)) {
+    const resolved = resolveKeyExpression(helperMatch[1], constants)[0];
+    if (resolved) return resolved;
+  }
+  const propRe = new RegExp(`(?:${componentPattern})[\\s\\S]{0,400}?\\btoName\\s*[:=]\\s*([^,\\n}>]+)`, "g");
+  for (const propMatch of (source || "").matchAll(propRe)) {
+    const resolved = resolveKeyExpression(propMatch[1], constants)[0];
+    if (resolved) return resolved;
+  }
+  if (options.useToNameConst !== false) {
+    const constToName = /\bTO_NAME\s*=\s*["']([^"']+)["']/.exec(source || "");
+    if (constToName?.[1]) return constToName[1];
+  }
+  return fallback;
+}
+
+function getResultsBranchForField(fieldKey, source) {
+  if (!fieldKey || !source) return "";
+  const occurrence = getResultsOccurrenceForField(fieldKey, source);
+  if (occurrence) {
+    const fromName = /from_name\s*:\s*(?:[^\n,]{0,80}\|\|\s*)?["'][^"']*["']/i.exec(
+      source.slice(occurrence.fromNameIndex),
+    );
+    if (fromName) {
+      const start = occurrence.fromNameIndex + fromName[0].length;
+      return source.slice(start, start + 400);
+    }
+  }
+  const re = new RegExp(`from_name\\s*:\\s*["']${escapeRegExp(fieldKey)}["']([\\s\\S]{0,400})`, "i");
+  const direct = re.exec(source)?.[1];
+  if (direct) return direct;
+  const fallbackRe = new RegExp(
+    `from_name\\s*:\\s*[^\\n,]{0,80}\\|\\|\\s*["']${escapeRegExp(fieldKey)}["']([\\s\\S]{0,400})`,
+    "i",
+  );
+  return fallbackRe.exec(source)?.[1] ?? "";
+}
+
+function inferToNameForField(fieldKey, source, outputSchema) {
+  if (!source) return "data";
+  const branch = getResultsBranchForField(fieldKey, source);
+  const orFallback = /to_name\s*:\s*[^\n,]{0,80}\|\|\s*["']([^"']+)["']/.exec(branch);
+  if (orFallback?.[1]) return orFallback[1];
+  const direct = /to_name\s*:\s*["']([^"']+)["']/.exec(branch);
+  if (direct?.[1]) return direct[1];
+  const constants = collectStringConstants(source);
+  const exprMatch = /\bto_name\s*:\s*([^\n,}]+)/.exec(branch);
+  if (exprMatch?.[1]) {
+    const resolved = resolveKeyExpression(exprMatch[1], constants)[0];
+    if (resolved) return resolved;
+  }
+  const nearby = new RegExp(
+    `["']${escapeRegExp(fieldKey)}["'][\\s\\S]{0,160}?to_name\\s*:\\s*(?:[^\\n,"']{0,80}\\|\\|\\s*)?["']([^"']+)["']`,
+    "i",
+  ).exec(source);
+  if (nearby?.[1]) return nearby[1];
+  const fromName = String.raw`from_name\s*:\s*(?:[^\n,]{0,80}\|\|\s*)?["']${escapeRegExp(fieldKey)}["']`;
+  const toNameBefore = new RegExp(
+    `\\bto_name\\s*:\\s*([^,\\n}]+)${SAME_RESULT_OBJECT_UNIT}{0,400}?${fromName}`,
+    "i",
+  ).exec(source);
+  if (toNameBefore?.[1]) {
+    const resolved = resolveKeyExpression(toNameBefore[1], constants)[0];
+    if (resolved) return resolved;
+  }
+  if (isAudioCanvasArrayField(fieldKey, source, outputSchema)) {
+    return resolveComponentToName(source, "AudioCanvas|toAudioResults|fromAudioResults", "audio");
+  }
+  if (isImageCanvasArrayField(fieldKey, source, outputSchema)) {
+    return resolveComponentToName(source, "ImageCanvas|toImageResults|fromImageResults", "image");
+  }
+  if (isScene3DCanvasArrayField(fieldKey, source, outputSchema)) {
+    return resolveComponentToName(
+      source,
+      "Scene3DCanvas|toScene3DResults|fromScene3DResults|toSceneDocumentResults|fromSceneDocumentResults",
+      "scene",
+    );
+  }
+  if (isNonSpatialChoiceBinding(fieldKey, source)) {
+    return resolveComponentToName(
+      source,
+      "AnswerForm|answersToResults|ChoiceGroup|toChoicesResult",
+      "data",
+      { useToNameConst: false },
+    );
+  }
+  return "data";
+}
+
+function isSpatialPerRegionArrayField(fieldKey, source, outputSchema) {
+  const fieldDef = outputSchema?.properties?.[fieldKey];
+  if (fieldDef?.["x-ls-type"] === "choices") return false;
+  if (!source) return false;
+  if (isNonSpatialChoiceBinding(fieldKey, source)) return false;
+  if (
+    isAudioCanvasArrayField(fieldKey, source, outputSchema) ||
+    isImageCanvasArrayField(fieldKey, source, outputSchema) ||
+    isScene3DCanvasArrayField(fieldKey, source, outputSchema)
+  ) {
+    return true;
+  }
+  const resultType = getResultsResultTypeForField(fieldKey, source);
+  const items = Array.isArray(fieldDef?.items) ? fieldDef.items[0] : fieldDef?.items;
+  const isEnumArray = Boolean(items && typeof items === "object" && "enum" in items);
+  if (resultType === "labels" && isEnumArray && /\b_start\b/.test(source) && /\b_end\b/.test(source)) return true;
+  if (resultType === "choices" || resultType === "labels" || resultType === "number" || resultType === "textarea") {
+    return false;
+  }
+  if (resultType && isSpatialAnnotationResultType(resultType)) return true;
+  if (/\brectanglelabels\b/.test(source) && /\b_(?:x|y|width|height)\b/.test(source)) return true;
+  if (/\bbrushlabels\b/i.test(source) && /\b_(?:x|y|width|height)\b/.test(source)) return true;
+  if (/\b(?:keypointlabels|polygonlabels|ellipselabels)\b/i.test(source) && /\b_(?:x|y|points|radiusX|radiusY)\b/.test(source)) {
+    return true;
+  }
+  return textSpanOutputFieldKey(outputSchema) === fieldKey && /\b_(?:start|end)\b/.test(source);
+}
+
+function resolveSpatialPrompterRegion(source, labelList, outputSchema, fieldKey, inferredToName) {
+  const fallbackToName = inferredToName || "data";
+  if (fieldKey && isAudioCanvasArrayField(fieldKey, source, outputSchema)) {
+    return {
+      type: "labels",
+      value: { start: 0, end: 5, labels: labelList },
+      toName: inferredToName || resolveComponentToName(source, "AudioCanvas|toAudioResults|fromAudioResults", "audio"),
+    };
+  }
+  if (fieldKey && isScene3DCanvasArrayField(fieldKey, source, outputSchema)) {
+    return {
+      type: "labels",
+      value: { x: 0, y: 0, z: 0, l: 4.2, w: 1.9, h: 1.6, yaw: 0, pitch: 0, roll: 0, labels: labelList },
+      toName:
+        inferredToName ||
+        resolveComponentToName(
+          source,
+          "Scene3DCanvas|toScene3DResults|fromScene3DResults|toSceneDocumentResults|fromSceneDocumentResults",
+          "scene",
+        ),
+    };
+  }
+  if (fieldKey && isImageCanvasArrayField(fieldKey, source, outputSchema)) {
+    const resolved = resolveImageCanvasSpatialRegion(source, labelList);
+    return {
+      ...resolved,
+      toName: inferredToName || resolveComponentToName(source, "ImageCanvas|toImageResults|fromImageResults", "image"),
+    };
+  }
+  const perFieldType = fieldKey ? getResultsResultTypeForField(fieldKey, source) : null;
+  if (perFieldType === "rectanglelabels" || (/\brectanglelabels\b/.test(source) && /\b_(?:x|y|width|height)\b/.test(source))) {
+    return { type: "rectanglelabels", value: { x: 10, y: 20, width: 30, height: 40, rectanglelabels: labelList }, toName: fallbackToName };
+  }
+  if (perFieldType === "polygonlabels") {
+    return { type: "polygonlabels", value: { points: [[10, 20], [30, 20], [30, 40]], polygonlabels: labelList }, toName: fallbackToName };
+  }
+  if (perFieldType === "ellipselabels") {
+    return { type: "ellipselabels", value: { x: 10, y: 20, radiusX: 15, radiusY: 10, ellipselabels: labelList }, toName: fallbackToName };
+  }
+  if (perFieldType === "brushlabels") {
+    return { type: "brushlabels", value: { x: 10, y: 20, width: 30, height: 40, brushlabels: labelList }, toName: fallbackToName };
+  }
+  if (perFieldType === "keypointlabels" || /\bkeypointlabels\b/i.test(source)) {
+    return { type: "keypointlabels", value: { x: 10, y: 20, keypointlabels: labelList }, toName: fallbackToName };
+  }
+  return { type: "labels", value: { start: 10, end: 20, text: "sample text", labels: labelList }, toName: fallbackToName };
+}
+
+function canonicalizeJson(value) {
+  if (Array.isArray(value)) return value.map(canonicalizeJson);
+  if (!value || typeof value !== "object") return value;
+  const result = {};
+  for (const key of Object.keys(value).sort()) {
+    result[key] = canonicalizeJson(value[key]);
+  }
+  return result;
+}
+
+function canonicalizeAnnotationResults(results) {
+  if (!Array.isArray(results)) return [];
+  return results
+    .map((result) => {
+      if (!result || typeof result !== "object") return null;
+      return canonicalizeJson({
+        from_name: result.from_name,
+        to_name: result.to_name,
+        type: result.type,
+        value: result.value,
+      });
+    })
+    .filter((result) => result !== null)
+    .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+}
+
+function expectedIsSubsetOfActual(expected, actual) {
+  const actualByFromName = new Map();
+  for (const item of actual) {
+    if (item && typeof item.from_name === "string") actualByFromName.set(item.from_name, item);
+  }
+  for (const exp of expected) {
+    const act = actualByFromName.get(exp.from_name);
+    if (!act) return false;
+    if (exp.type !== act.type) return false;
+    if (exp.to_name !== act.to_name) return false;
+    const expValue = exp.value;
+    const actValue = act.value;
+    if (expValue && typeof expValue === "object" && !Array.isArray(expValue)) {
+      for (const [k, v] of Object.entries(expValue)) {
+        if (JSON.stringify(actValue?.[k]) !== JSON.stringify(v)) return false;
+      }
+    } else if (JSON.stringify(expValue) !== JSON.stringify(actValue)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function spatialValueHasPickedLabels(record, regionType) {
+  if (Array.isArray(record.labels)) return true;
+  if (typeof regionType === "string" && regionType.endsWith("labels") && regionType !== "labels" && Array.isArray(record[regionType])) {
+    return true;
+  }
+  return Object.keys(record).some((key) => key.endsWith("labels") && key !== "labels" && Array.isArray(record[key]));
+}
+
+function outputToLsRegions(llmOutput, outputSchema, parseResults, getResults, toNames = ["data"], source = "") {
   const properties = outputSchema?.properties;
   if (!properties || !llmOutput) return [];
-  const defaultToName = toNames[0] ?? "data";
   const regions = [];
   for (const [fieldKey, fieldDef] of Object.entries(properties)) {
     const value = llmOutput[fieldKey];
@@ -567,7 +1032,8 @@ function outputToLsRegions(llmOutput, outputSchema, parseResults, getResults, to
     if (Array.isArray(fieldType)) fieldType = fieldType.find((t) => t !== "null") ?? "string";
     const lsType = fieldDef["x-ls-type"];
     const hasEnum = Array.isArray(fieldDef.enum) && fieldDef.enum.length > 0;
-    const region = { id: `mock-${fieldKey}`, from_name: fieldKey, to_name: defaultToName };
+    const inferredToName = inferToNameForField(fieldKey, source, outputSchema);
+    const region = { id: `mock-${fieldKey}`, from_name: fieldKey, to_name: inferredToName };
 
     if (lsType === "rating") {
       region.type = "rating";
@@ -597,10 +1063,26 @@ function outputToLsRegions(llmOutput, outputSchema, parseResults, getResults, to
       region.type = "choices";
       region.value = { choices: [value === true ? "True" : value === false ? "False" : String(value)] };
     } else if (fieldType === "array") {
-      const candidates = buildArrayCandidateRegions(fieldKey, value, toNames);
+      if (isSpatialPerRegionArrayField(fieldKey, source, outputSchema)) {
+        const labelList = Array.isArray(value) ? value : [value];
+        const spatial = resolveSpatialPrompterRegion(source, labelList, outputSchema, fieldKey, inferredToName);
+        regions.push({
+          id: `mock-${fieldKey}`,
+          from_name: fieldKey,
+          to_name: spatial.toName ?? inferredToName,
+          type: spatial.type,
+          value: spatial.value,
+        });
+        continue;
+      }
+      const items = Array.isArray(fieldDef.items) ? fieldDef.items[0] : fieldDef.items;
+      const hasItemsEnum = Boolean(items && typeof items === "object" && "enum" in items);
+      const candidateToNames = [inferredToName, ...toNames.filter((name) => name !== inferredToName)];
+      const candidates = buildArrayCandidateRegions(fieldKey, value, candidateToNames, { hasItemsEnum });
       let chosen = candidates[0];
       if (lsType !== "choices" && typeof parseResults === "function") {
         let fallbackParsed = null;
+        let fallbackRoundTrip = null;
         for (const candidate of candidates) {
           try {
             const parsed = parseResults([candidate]);
@@ -611,9 +1093,18 @@ function outputToLsRegions(llmOutput, outputSchema, parseResults, getResults, to
                 const parsedRelations = Array.isArray(parsed) ? [] : (parsed?.relations ?? []);
                 const reSerialized = getResults(parsedRegions, parsedRelations);
                 if (Array.isArray(reSerialized) && reSerialized.length > 0) {
-                  chosen = candidate;
-                  fallbackParsed = null;
-                  break;
+                  if (!fallbackRoundTrip) fallbackRoundTrip = candidate;
+                  if (
+                    expectedIsSubsetOfActual(
+                      canonicalizeAnnotationResults([candidate]),
+                      canonicalizeAnnotationResults(reSerialized),
+                    )
+                  ) {
+                    chosen = candidate;
+                    fallbackParsed = null;
+                    fallbackRoundTrip = null;
+                    break;
+                  }
                 }
               } else {
                 chosen = candidate;
@@ -625,7 +1116,8 @@ function outputToLsRegions(llmOutput, outputSchema, parseResults, getResults, to
             // Try next candidate shape
           }
         }
-        if (fallbackParsed) chosen = fallbackParsed;
+        if (fallbackRoundTrip) chosen = fallbackRoundTrip;
+        else if (fallbackParsed) chosen = fallbackParsed;
       }
       regions.push(chosen);
       continue;
@@ -636,6 +1128,69 @@ function outputToLsRegions(llmOutput, outputSchema, parseResults, getResults, to
     regions.push(region);
   }
   return regions;
+}
+
+function validateArrayOutputSerialization(mod, source, mockResults) {
+  const outputSchema = mod.outputSchema;
+  const getResults = mod.getResults;
+  if (!outputSchema || typeof outputSchema !== "object" || typeof getResults !== "function") {
+    return { ok: true, skipped: true };
+  }
+  const properties = outputSchema.properties;
+  if (!properties || typeof properties !== "object") return { ok: true, skipped: true };
+
+  const failures = [];
+  const resultsByFromName = new Map();
+  for (const r of mockResults || []) {
+    if (r && typeof r === "object" && typeof r.from_name === "string") resultsByFromName.set(r.from_name, r);
+  }
+
+  for (const [key, rawDef] of Object.entries(properties)) {
+    if (!rawDef || typeof rawDef !== "object") continue;
+    let fieldType = rawDef.type ?? "string";
+    if (Array.isArray(fieldType)) fieldType = fieldType.find((t) => t !== "null") ?? "string";
+    if (fieldType !== "array") continue;
+    const lsType = rawDef["x-ls-type"];
+    if (lsType && ["ranker", "taxonomy", "videorectangle", "videovector", "videobrush", "timelinelabels", "timeserieslabels"].includes(lsType)) {
+      continue;
+    }
+    const items = Array.isArray(rawDef.items) ? rawDef.items[0] : rawDef.items;
+    if (items?.type === "object") continue;
+    const hasEnum = items && typeof items === "object" && "enum" in items;
+    const isSpatial = hasEnum && isSpatialPerRegionArrayField(key, source, outputSchema);
+    const probe = resultsByFromName.get(key);
+    if (!probe) continue;
+
+    // Only enforce enum_choices / spatial_per_region when the probe itself is choices or spatial
+    // (leave custom non-spatial types like timeserieslabels/timelinelabels untouched).
+    if (!isSpatial && hasEnum && probe.type !== "choices") continue;
+
+    if (isSpatial) {
+      if (probe.type === "choices") {
+        failures.push(`Field "${key}" uses spatial per-region output, not "choices".`);
+      }
+      const val = probe.value;
+      if (!val || typeof val !== "object" || Array.isArray(val)) {
+        failures.push(`Field "${key}" must serialize each spatial region with an object value.`);
+      } else {
+        const hasCoords = "x" in val && "y" in val;
+        const hasPoints = "points" in val;
+        const hasSpan = "start" in val && "end" in val;
+        const has3DCuboid = ["x", "y", "z", "l", "w", "h"].every((k) => typeof val[k] === "number");
+        const hasRle = probe.type === "brushlabels" && Array.isArray(val.rle);
+        const hasSequence = Array.isArray(val.sequence);
+        if (!hasCoords && !hasPoints && !hasSpan && !has3DCuboid && !hasRle && !hasSequence) {
+          failures.push(`Field "${key}" must include coordinates (x, y), 3D cuboid (x,y,z,l,w,h), points, or span (start, end).`);
+        }
+        if (!spatialValueHasPickedLabels(val, probe.type)) {
+          failures.push(`Field "${key}" must include a spatial label key (e.g. rectanglelabels, labels) for the picked category.`);
+        }
+      }
+    }
+  }
+
+  if (failures.length === 0) return { ok: true };
+  return { ok: false, error: `Array output serialization validation failed:\n${failures.join("\n")}` };
 }
 
 function validateOutputSchemaConsistency(mod, source) {
@@ -652,7 +1207,7 @@ function validateOutputSchemaConsistency(mod, source) {
   if (testedFields.length === 0) return { ok: true, skipped: true };
 
   const toNames = inferCandidateToNames(mod, source);
-  const mockResults = outputToLsRegions(mockLlmOutput, outputSchema, parseResults, getResults, toNames);
+  const mockResults = outputToLsRegions(mockLlmOutput, outputSchema, parseResults, getResults, toNames, source);
   if (mockResults.length === 0) {
     return {
       ok: false,
@@ -690,6 +1245,35 @@ function validateOutputSchemaConsistency(mod, source) {
       return {
         ok: false,
         error: `Annotation round-trip failed: parseResults produced ${regions.length} region(s) for outputSchema fields (${testedFields.join(", ")}), but getResults serialized 0 results back. Ensure parsed regions preserve all fields required by getResults.`,
+      };
+    }
+    const arrayCheck = validateArrayOutputSerialization(mod, source, reSerialized);
+    if (!arrayCheck.ok && arrayCheck.error) {
+      return arrayCheck;
+    }
+    const expected = canonicalizeAnnotationResults(mockResults);
+    const actual = canonicalizeAnnotationResults(reSerialized);
+    if (!expectedIsSubsetOfActual(expected, actual)) {
+      return {
+        ok: false,
+        error: `Annotation round-trip validation failed: parseResults handled Prompter-style results, but getResults did not serialize the same from_name/to_name/type/value fields back.`,
+      };
+    }
+    try {
+      const reparsed = parseResults(reSerialized);
+      const reparsedRegions = Array.isArray(reparsed) ? reparsed : (reparsed?.regions ?? []);
+      const reparsedRelations = Array.isArray(reparsed) ? [] : (reparsed?.relations ?? []);
+      const reloaded = canonicalizeAnnotationResults(getResults(reparsedRegions, reparsedRelations));
+      if (JSON.stringify(reloaded) !== JSON.stringify(actual)) {
+        return {
+          ok: false,
+          error: "Annotation round-trip validation failed: saved results do not remain stable after parseResults reloads them.",
+        };
+      }
+    } catch (err) {
+      return {
+        ok: false,
+        error: `Annotation round-trip validation failed when reloading getResults output: ${err instanceof Error ? err.message : String(err)}.`,
       };
     }
   }
@@ -807,6 +1391,88 @@ function makeStubReact() {
   factory.forwardRef = (fn) => fn;
   factory.memo = (fn) => fn;
   return factory;
+}
+
+function collectRequiredTaskPaths(mod) {
+  const paths = new Set();
+  for (const schema of [mod.paramsSchema, mod.inputSchema]) {
+    if (!isPlainObject(schema)) continue;
+    const props = isPlainObject(schema.properties) ? schema.properties : {};
+    const requiredSet = new Set(Array.isArray(schema.required) ? schema.required : []);
+    for (const [key, def] of Object.entries(props)) {
+      if (!isPlainObject(def)) continue;
+      if (def.type !== "dataField") continue;
+      if (def.required === false || def.optional === true) continue;
+      if (typeof def.default === "string") {
+        const defaultPath = def.default.trim();
+        if (defaultPath) paths.add(defaultPath);
+      } else if (def.default === undefined && requiredSet.has(key)) {
+        paths.add(key);
+      }
+    }
+    if (schema === mod.inputSchema) {
+      for (const reqKey of requiredSet) {
+        if (typeof reqKey !== "string" || !reqKey.trim()) continue;
+        const def = props[reqKey];
+        if (isPlainObject(def) && (def.optional === true || def.required === false)) continue;
+        if (isPlainObject(def) && def.type === "dataField") {
+          const defaultPath = typeof def.default === "string" ? def.default.trim() : "";
+          if (defaultPath) paths.add(defaultPath);
+          else if (def.default === undefined) paths.add(reqKey.trim());
+        } else {
+          paths.add(reqKey.trim());
+        }
+      }
+    }
+  }
+  return [...paths];
+}
+
+function validateSiblingTaskJson(mod, jsxPath) {
+  const taskPath = join(dirname(jsxPath), "task.json");
+  if (!existsSync(taskPath)) return null;
+  let parsed;
+  try {
+    parsed = JSON.parse(readFileSync(taskPath, "utf8"));
+  } catch (e) {
+    return { error: `Invalid task.json (${e?.message ?? e}).` };
+  }
+  if (!isPlainObject(parsed)) {
+    return {
+      error:
+        'task.json must be a JSON object representing raw task.data (not an array or primitive), never wrapped in { "data": ... }.',
+    };
+  }
+  const requiredPaths = collectRequiredTaskPaths(mod);
+  const missingPaths = requiredPaths.filter((p) => getField(parsed, p) === undefined);
+  // `interface pull` writes `{}` when the saved interface has no `data_sample`;
+  // warn rather than blocking `validate` / `sync` on an unpopulated sample.
+  if (Object.keys(parsed).length === 0) {
+    if (missingPaths.length > 0) {
+      return {
+        warning: `task.json is empty ({}); missing sample values for required task paths: ${missingPaths.join(", ")}.`,
+      };
+    }
+    return null;
+  }
+  const wrapped = isPlainObject(parsed.data) ? parsed.data : null;
+  const isSingleDataEnvelope = wrapped && Object.keys(parsed).length === 1;
+  if (
+    wrapped &&
+    ((missingPaths.length > 0 && requiredPaths.every((p) => getField(wrapped, p) !== undefined)) ||
+      (missingPaths.length > 0 && missingPaths.some((p) => getField(wrapped, p) !== undefined)) ||
+      isSingleDataEnvelope)
+  ) {
+    const sampleKeys = (requiredPaths.length > 0 ? requiredPaths : Object.keys(wrapped)).slice(0, 4);
+    const keyHint = sampleKeys.length ? ` (top-level keys like ${sampleKeys.map((k) => `'${k}'`).join(", ")})` : "";
+    return { error: `task.json must be the raw task.data object${keyHint}, not wrapped in { "data": ... }.` };
+  }
+  if (missingPaths.length > 0) {
+    return {
+      error: `task.json is missing required task paths: ${missingPaths.join(", ")}. Put each dataField default path at the top level of task.json.`,
+    };
+  }
+  return null;
 }
 
 function getField(obj, path) {
