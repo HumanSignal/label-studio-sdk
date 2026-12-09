@@ -840,7 +840,7 @@ class RawProjectsClient:
             Names of the dimensions Low Agreement Resolution counts when low_agreement_source is specific_dimensions.
 
         low_agreement_partial_annotations : typing.Optional[bool]
-            On Interfaces projects with a dimension source, an additional annotator from Low Agreement Resolution is asked only the dimensions still below agreement_threshold. Off: they answer every question.
+            On Interfaces projects with a dimension source, an additional annotator from Low Agreement Resolution is asked only the dimensions still below agreement_threshold. Off: they answer every question. Only applies when the interface code uses the partialScope prop.
 
         low_agreement_source : typing.Optional[LowAgreementSourceEnum]
             Which agreement Low Agreement Resolution compares with agreement_threshold: overall agreement, the lowest of any dimension, or the lowest of the dimensions in low_agreement_dimensions.
@@ -2321,7 +2321,7 @@ class AsyncRawProjectsClient:
             Names of the dimensions Low Agreement Resolution counts when low_agreement_source is specific_dimensions.
 
         low_agreement_partial_annotations : typing.Optional[bool]
-            On Interfaces projects with a dimension source, an additional annotator from Low Agreement Resolution is asked only the dimensions still below agreement_threshold. Off: they answer every question.
+            On Interfaces projects with a dimension source, an additional annotator from Low Agreement Resolution is asked only the dimensions still below agreement_threshold. Off: they answer every question. Only applies when the interface code uses the partialScope prop.
 
         low_agreement_source : typing.Optional[LowAgreementSourceEnum]
             Which agreement Low Agreement Resolution compares with agreement_threshold: overall agreement, the lowest of any dimension, or the lowest of the dimensions in low_agreement_dimensions.

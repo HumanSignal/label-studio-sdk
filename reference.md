@@ -13149,7 +13149,7 @@ Metric used to evaluate annotators. Defaults to gt_agreement.
 <dl>
 <dd>
 
-**low_agreement_partial_annotations:** `typing.Optional[bool]` — On Interfaces projects with a dimension source, an additional annotator from Low Agreement Resolution is asked only the dimensions still below agreement_threshold. Off: they answer every question.
+**low_agreement_partial_annotations:** `typing.Optional[bool]` — On Interfaces projects with a dimension source, an additional annotator from Low Agreement Resolution is asked only the dimensions still below agreement_threshold. Off: they answer every question. Only applies when the interface code uses the partialScope prop.
     
 </dd>
 </dl>

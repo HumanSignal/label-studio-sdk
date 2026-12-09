@@ -236,7 +236,7 @@ class AllRolesProjectList(UncheckedBaseModel):
 
     low_agreement_partial_annotations: typing.Optional[bool] = pydantic.Field(default=None)
     """
-    On Interfaces projects with a dimension source, an additional annotator from Low Agreement Resolution is asked only the dimensions still below agreement_threshold. Off: they answer every question.
+    On Interfaces projects with a dimension source, an additional annotator from Low Agreement Resolution is asked only the dimensions still below agreement_threshold. Off: they answer every question. Only applies when the interface code uses the partialScope prop.
     """
 
     low_agreement_source: typing.Optional[LowAgreementSourceEnum] = pydantic.Field(default=None)
