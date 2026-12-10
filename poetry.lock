@@ -571,14 +571,14 @@ markers = {main = "platform_system == \"Windows\"", dev = "sys_platform == \"win
 
 [[package]]
 name = "datamodel-code-generator"
-version = "0.110.0"
+version = "0.111.0"
 description = "Datamodel Code Generator"
 optional = false
 python-versions = ">=3.11"
 groups = ["main"]
 files = [
-    {file = "datamodel_code_generator-0.110.0-py3-none-any.whl", hash = "sha256:3cb2dba4d57bebfd718b71e6bcc82ad55ba6c9a9bdbe89a7a8bf1bfe9b380095"},
-    {file = "datamodel_code_generator-0.110.0.tar.gz", hash = "sha256:06c9ee97fae828f42171f42833a1d7ff3af6456fc8a0e8cc6bbd18fc63943a96"},
+    {file = "datamodel_code_generator-0.111.0-py3-none-any.whl", hash = "sha256:657a7670805d60ef8c0bc1cf3cce7a8634ef017c6e59398283e1ef685e63ed3b"},
+    {file = "datamodel_code_generator-0.111.0.tar.gz", hash = "sha256:8c9f65b72fadd1fa5485bb4ef566be9649958ab5fe4b453ad330be34ec1d1e1a"},
 ]
 
 [package.dependencies]
@@ -589,7 +589,10 @@ black = [
 ]
 genson = ">=1.2.1,<2"
 inflect = ">=4.1,<8"
-isort = {version = ">=4.3.21,<9", markers = "sys_platform != \"emscripten\""}
+isort = [
+    {version = ">=4.3.21,<9", markers = "python_version < \"3.12\" and sys_platform != \"emscripten\""},
+    {version = ">=5.1,<9", markers = "python_version >= \"3.12\" and sys_platform != \"emscripten\""},
+]
 jinja2 = ">=2.10.1,<4"
 pydantic = [
     {version = ">=2.8.2,<2.10 || >2.10,<2.10.1 || >2.10.1,<2.10.2 || >2.10.2,<3", markers = "python_version < \"3.14\""},
@@ -600,7 +603,7 @@ pyyaml = ">=6.0.1"
 typing-extensions = ">=4.16,<5"
 
 [package.extras]
-all = ["argcomplete (>=2.10.1,<4)", "black (>=19.10b0) ; python_version < \"3.15\" and sys_platform != \"emscripten\"", "black (>=26.5) ; python_version >= \"3.15\" and sys_platform != \"emscripten\"", "certifi (>=2026.10.19)", "genson (>=1.2.1,<2)", "graphql-core (>=3.2.3)", "grpcio-tools (>=1.62,<2)", "httpx (>=0.24.1)", "isort (>=4.3.21,<9) ; sys_platform != \"emscripten\"", "jinja2 (>=2.10.1,<4)", "openapi-spec-validator (>=0.2.8,<0.8)", "prance (>=0.18.2)", "pysnooper (>=0.4.1,<2)", "ruff (>=0.9.10)", "watchfiles (>=1.1)"]
+all = ["argcomplete (>=2.10.1,<4)", "black (>=19.10b0) ; python_version < \"3.15\" and sys_platform != \"emscripten\"", "black (>=26.5) ; python_version >= \"3.15\" and sys_platform != \"emscripten\"", "certifi (>=2026.10.19)", "genson (>=1.2.1,<2)", "graphql-core (>=3.2.3)", "grpcio-tools (>=1.62,<2)", "httpx (>=0.24.1)", "isort (>=4.3.21,<9) ; python_version < \"3.12\" and sys_platform != \"emscripten\"", "isort (>=5.1,<9) ; python_version >= \"3.12\" and sys_platform != \"emscripten\"", "jinja2 (>=2.10.1,<4)", "openapi-spec-validator (>=0.2.8,<0.8)", "prance (>=0.18.2)", "pysnooper (>=0.4.1,<2)", "ruff (>=0.9.10)", "watchfiles (>=1.1)"]
 argcomplete = ["argcomplete (>=2.10.1,<4)"]
 black = ["black (>=19.10b0) ; python_version < \"3.15\" and sys_platform != \"emscripten\"", "black (>=26.5) ; python_version >= \"3.15\" and sys_platform != \"emscripten\""]
 debug = ["pysnooper (>=0.4.1,<2)"]
@@ -608,7 +611,7 @@ genson = ["genson (>=1.2.1,<2)"]
 graphql = ["graphql-core (>=3.2.3)"]
 http = ["certifi (>=2026.10.19)", "httpx (>=0.24.1)"]
 httpx2 = ["httpx2 (>=2,<3)"]
-isort = ["isort (>=4.3.21,<9) ; sys_platform != \"emscripten\""]
+isort = ["isort (>=4.3.21,<9) ; python_version < \"3.12\" and sys_platform != \"emscripten\"", "isort (>=5.1,<9) ; python_version >= \"3.12\" and sys_platform != \"emscripten\""]
 jinja2 = ["jinja2 (>=2.10.1,<4)"]
 protobuf = ["grpcio-tools (>=1.62,<2)"]
 ruff = ["ruff (>=0.9.10)"]
@@ -618,14 +621,14 @@ watch = ["watchfiles (>=1.1)"]
 
 [[package]]
 name = "doclang"
-version = "0.11.0"
+version = "0.12.0"
 description = "DocLang reference toolkit"
 optional = false
 python-versions = ">=3.10"
 groups = ["main"]
 files = [
-    {file = "doclang-0.11.0-py3-none-any.whl", hash = "sha256:5ed135da821d9a238debd564135995f357c4f7be767dc0b71f36329ba272c5d5"},
-    {file = "doclang-0.11.0.tar.gz", hash = "sha256:f360ef8433e789d393d0bcdd731c9bef0c74a80518cb6321aaf7bb7142a727a4"},
+    {file = "doclang-0.12.0-py3-none-any.whl", hash = "sha256:b87c0786478f26bdc3b20ff02eecbf412a7c425a0763ae205876c8bbef85c0f6"},
+    {file = "doclang-0.12.0.tar.gz", hash = "sha256:d5ace51252abe2e4d546fc8559824d804010010d19e2288e116b29b60e9c6388"},
 ]
 
 [package.dependencies]
@@ -1763,7 +1766,7 @@ description = "Fundamental package for array computing in Python"
 optional = false
 python-versions = ">=3.11"
 groups = ["main"]
-markers = "python_version < \"3.14\""
+markers = "python_version == \"3.11\" or sys_platform == \"emscripten\" and python_version < \"3.14\""
 files = [
     {file = "numpy-2.4.6-cp311-cp311-macosx_10_9_x86_64.whl", hash = "sha256:0280e0356c0829a18d9de1cb7eee50ec22ca639878d7240307ca0943d73cd2c4"},
     {file = "numpy-2.4.6-cp311-cp311-macosx_11_0_arm64.whl", hash = "sha256:110f8b71aacb688ec69062bb7f6938a0f8acb01b7c1c4beb453c65b6d234584d"},
@@ -1846,7 +1849,7 @@ description = "Fundamental package for array computing in Python"
 optional = false
 python-versions = ">=3.12"
 groups = ["main"]
-markers = "python_version >= \"3.14\""
+markers = "sys_platform != \"emscripten\" and python_version >= \"3.12\" or python_version >= \"3.14\""
 files = [
     {file = "numpy-2.5.5-cp312-cp312-macosx_10_13_x86_64.whl", hash = "sha256:7da9a248f149cfbb220c6da964a59c8d051d516704f7758acfb81eb382a05d97"},
     {file = "numpy-2.5.5-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:b96e9ee49ccbdb5676359f852a4497f7a9c5df6c377d8877f5330d6fd3ff42e4"},

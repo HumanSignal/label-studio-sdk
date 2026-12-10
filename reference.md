@@ -14260,7 +14260,7 @@ How the values are stored: `String` keeps the text exactly as sent; `Number` sto
 </dl>
 </details>
 
-<details><summary><code>client.tasks.<a href="src/label_studio_sdk/tasks/client.py#L129-L228">list</a>(...) -> PaginatedRoleBasedTaskList</code></summary>
+<details><summary><code>client.tasks.<a href="src/label_studio_sdk/tasks/client.py#L129-L230">list</a>(...) -> PaginatedRoleBasedTaskList</code></summary>
 <dl>
 <dd>
 
@@ -14276,6 +14276,8 @@ Retrieve a paginated list of tasks. The response format varies based on the user
 - **Admin/Owner**: Full task details with all annotations, reviews, and metadata
 - **Reviewer**: Task details optimized for review workflow
 - **Annotator**: Task details filtered to show only user's own annotations and assignments
+
+To poll large projects, use `fields=status` (or `fields=results`) with a large `page_size` and `project` (not `view`: the filters stored on a view replace `query`). Always request `page=1` with a `query` filter on `filter:tasks:id` `greater` than the last id returned, and stop when a page comes back empty (the server may cap `page_size`, so a short page is not the end). Add `filter:tasks:updated_at` filters (`greater_or_equal` / `less`) to fetch only tasks changed in a time window; start each window slightly before the previous one ended and deduplicate by id, since timestamps are set before the write commits. Deleted tasks never appear in such a window. A page-number scan ends with a 404 for the page after the last. Servers without the presets treat `fields=status` / `fields=results` as `task_only`, which has no `annotations` key.
 </dd>
 </dl>
 </dd>
@@ -14314,7 +14316,7 @@ client.tasks.list()
 <dl>
 <dd>
 
-**fields:** `typing.Optional[ListTasksRequestFields]` — Set to "all" if you want to include annotations and predictions in the response. Defaults to task_only
+**fields:** `typing.Optional[ListTasksRequestFields]` — Which task fields to return. Defaults to `task_only` (task fields, no annotations). `all` adds annotations, predictions, drafts and every Data Manager column. `status` returns only `id`, `created_at`, `updated_at` and per annotation `id`, `completed_by` (user id), `was_cancelled`, with `data` always `{}`. `results` adds task `data` and per annotation `created_at` and `result`. `status` and `results` allow larger pages (up to 5000 and 200 by default), return `total_annotations`/`total_predictions` on the first page only, and reject `review` and `with_comment`. `results` resolves storage URIs like `all` does; pass `resolve_uri=false` to skip that when the raw URIs are enough
     
 </dd>
 </dl>
@@ -14423,7 +14425,7 @@ Example: ["completed_at"]
 </dl>
 </details>
 
-<details><summary><code>client.tasks.<a href="src/label_studio_sdk/tasks/client.py#L230-L348">create</a>(...) -> LseTask</code></summary>
+<details><summary><code>client.tasks.<a href="src/label_studio_sdk/tasks/client.py#L232-L350">create</a>(...) -> LseTask</code></summary>
 <dl>
 <dd>
 
@@ -14628,7 +14630,7 @@ client.tasks.create(
 </dl>
 </details>
 
-<details><summary><code>client.tasks.<a href="src/label_studio_sdk/tasks/client.py#L350-L379">get</a>(...) -> RoleBasedTask</code></summary>
+<details><summary><code>client.tasks.<a href="src/label_studio_sdk/tasks/client.py#L352-L381">get</a>(...) -> RoleBasedTask</code></summary>
 <dl>
 <dd>
 
@@ -14701,7 +14703,7 @@ client.tasks.get(
 </dl>
 </details>
 
-<details><summary><code>client.tasks.<a href="src/label_studio_sdk/tasks/client.py#L381-L409">delete</a>(...)</code></summary>
+<details><summary><code>client.tasks.<a href="src/label_studio_sdk/tasks/client.py#L383-L411">delete</a>(...)</code></summary>
 <dl>
 <dd>
 
@@ -14774,7 +14776,7 @@ client.tasks.delete(
 </dl>
 </details>
 
-<details><summary><code>client.tasks.<a href="src/label_studio_sdk/tasks/client.py#L411-L555">update</a>(...) -> RoleBasedTask</code></summary>
+<details><summary><code>client.tasks.<a href="src/label_studio_sdk/tasks/client.py#L413-L557">update</a>(...) -> RoleBasedTask</code></summary>
 <dl>
 <dd>
 
@@ -15039,7 +15041,7 @@ client.tasks.update(
 </dl>
 </details>
 
-<details><summary><code>client.tasks.<a href="src/label_studio_sdk/tasks/client.py#L557-L683">create_event</a>(...) -> TaskEvent</code></summary>
+<details><summary><code>client.tasks.<a href="src/label_studio_sdk/tasks/client.py#L559-L685">create_event</a>(...) -> TaskEvent</code></summary>
 <dl>
 <dd>
 

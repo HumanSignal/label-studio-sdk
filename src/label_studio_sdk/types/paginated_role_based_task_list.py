@@ -15,14 +15,14 @@ class PaginatedRoleBasedTaskList(UncheckedBaseModel):
     Total number of tasks
     """
 
-    total_annotations: int = pydantic.Field()
+    total_annotations: typing.Optional[int] = pydantic.Field(default=None)
     """
-    Total number of annotations
+    Total number of annotations. With `fields=status` or `fields=results`, returned on the first page only
     """
 
-    total_predictions: int = pydantic.Field()
+    total_predictions: typing.Optional[int] = pydantic.Field(default=None)
     """
-    Total number of predictions
+    Total number of predictions. With `fields=status` or `fields=results`, returned on the first page only
     """
 
     if IS_PYDANTIC_V2:

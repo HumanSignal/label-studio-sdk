@@ -2,4 +2,4 @@
 
 import typing
 
-ListTasksRequestFields = typing.Union[typing.Literal["all", "task_only"], typing.Any]
+ListTasksRequestFields = typing.Union[typing.Literal["all", "results", "status", "task_only"], typing.Any]
