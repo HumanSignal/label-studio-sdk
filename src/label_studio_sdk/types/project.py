@@ -186,7 +186,7 @@ class Project(UncheckedBaseModel):
 
     title: typing.Optional[str] = pydantic.Field(default=None)
     """
-    Project name. Must be between 3 and 50 characters long.
+    Project name. Must be between 3 and 100 characters long.
     """
 
     total_annotations_number: typing.Optional[int] = pydantic.Field(default=None)

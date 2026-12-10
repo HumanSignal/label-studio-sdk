@@ -25,7 +25,7 @@ class BlueprintList(UncheckedBaseModel):
     task_count: typing.Optional[int] = None
     title: typing.Optional[str] = pydantic.Field(default=None)
     """
-    Blueprint name. Must be between 3 and 50 characters long.
+    Blueprint name. Must be between 3 and 100 characters long.
     """
 
     if IS_PYDANTIC_V2:
