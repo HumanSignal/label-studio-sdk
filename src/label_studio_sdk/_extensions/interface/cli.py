@@ -249,6 +249,12 @@ def _task_local_file_refs(task_path: Path | None) -> set[Path]:
     return _local_path_candidates(raw, _task_base_dirs(task_path))
 
 
+def _task_hash(task: dict[str, Any] | None) -> str | None:
+    if task is None:
+        return None
+    return hashlib.sha256(json.dumps(task, sort_keys=True).encode("utf-8")).hexdigest()
+
+
 def _load_task(task_path: Path | None) -> dict[str, Any] | None:
     task = _load_json_file(task_path, label="task file")
     if task is not None and not isinstance(task, dict):
@@ -943,6 +949,9 @@ def _sync_interface(
         target_id = None
 
     chosen_title = title or (sidecar_entry or {}).get("title") or _default_title(file)
+    task_file = _resolve_bundle_file(file.parent, None, TASK_FILE_CANDIDATES)
+    task_data = _load_task(task_file)
+    task_hash = _task_hash(task_data)
     action = "create" if target_id is None else "update"
     if (
         not publish
@@ -950,6 +959,8 @@ def _sync_interface(
         and target_id is not None
         and sidecar_entry
         and sidecar_entry.get("last_pushed_hash") == source_hash
+        # FIT-3894: an edit to task.json alone must still reach the interface's sample data.
+        and (task_hash is None or sidecar_entry.get("last_pushed_task_hash") == task_hash)
     ):
         action = "skip"
 
@@ -988,8 +999,7 @@ def _sync_interface(
     new_version = _new_version(source, compiled, report, publish=publish, scenarios=scenarios)
     history_message, artifact = _build_history_entry(file, source, compiled, message)
     schema_payload = _interface_schema_payload(report)
-    task_file = _resolve_bundle_file(file.parent, None, TASK_FILE_CANDIDATES)
-    task_data = _load_task(task_file)
+    sample_only = False
 
     with httpx.Client(headers=headers, timeout=30.0) as client:
         try:
@@ -1005,7 +1015,26 @@ def _sync_interface(
                         else ("" if scenarios is not None else None)
                     )
                     existing_hash = _source_hash(existing.get("code") or "", existing_scenarios)
-                    if existing_hash == source_hash:
+                    if (
+                        existing_hash == source_hash
+                        and task_data is not None
+                        and task_data != existing.get("data_sample")
+                    ):
+                        resp = client.patch(f"{base}/api/interfaces/{target_id}/", json={"data_sample": task_data})
+                        resp.raise_for_status()
+                        data = resp.json()
+                        sample_only = True
+                        status = "updated"
+                        source_version = (sidecar_entry or {}).get("source_version")
+                        if source_version is None:
+                            source_version = _latest_version_id(prev_versions)
+                        typer.echo(
+                            typer.style(
+                                f"updated sample data of interface #{target_id} from {task_file.name} (code unchanged)",
+                                fg=typer.colors.GREEN,
+                            )
+                        )
+                    elif existing_hash == source_hash:
                         if publish:
                             published_source_version = _latest_published_version_id_for_source(
                                 prev_versions,
@@ -1039,6 +1068,7 @@ def _sync_interface(
                                 workspace_id=existing.get("workspace"),
                             )
 
+            if target_id is not None and not sample_only:
                 payload: dict[str, Any] = {
                     "code": source,
                     "compiled": compiled,
@@ -1063,7 +1093,7 @@ def _sync_interface(
                 typer.echo(
                     typer.style(f"updated interface #{data['id']} ({data.get('title', '')})", fg=typer.colors.GREEN)
                 )
-            else:
+            elif target_id is None:
                 resolved_workspace_id = _resolve_workspace(client, base, workspace_id, workspace_title)
                 payload = {
                     "title": chosen_title,
@@ -1098,6 +1128,7 @@ def _sync_interface(
         "workspace": data.get("workspace"),
         "source_version": source_version,
         "last_pushed_hash": source_hash,
+        "last_pushed_task_hash": task_hash,
         "last_pushed_at": datetime.now(timezone.utc).isoformat(),
     }
     sidecar_path = _write_sidecar(file, sidecar)

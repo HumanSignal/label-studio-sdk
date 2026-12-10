@@ -1337,3 +1337,51 @@ function ImageScreen({ task }) {
     assert len(posts) == 1
     assert posts[0][0] == "/api/interfaces/42/append_versions/"
     assert posts[0][1]["data_sample"] == {}
+
+
+def test_sync_uploads_task_json_when_only_the_sample_changed(monkeypatch: Any, tmp_path: Path) -> None:
+    """FIT-3894: editing only task.json must reach the interface's data_sample, which the Preview tab renders."""
+    file = tmp_path / "Screen.jsx"
+    code = "({ default: function Screen() { return null; } })"
+    file.write_text(code + "\n", encoding="utf-8")
+    task = tmp_path / "task.json"
+    task.write_text(
+        '{"image_a": "https://example.com/a.png", "image_b": "https://example.com/a.png"}', encoding="utf-8"
+    )
+    _reset_fake_http()
+    monkeypatch.setattr(interface_cli, "_run_validator", lambda _file: _validator_report())
+    monkeypatch.setattr(interface_cli.httpx, "Client", FakeHttpClient)
+
+    create = runner.invoke(
+        interface_cli.app, ["sync", str(file), "--title", "Pairwise", "--token", "t", "--lse-url", "http://ls"]
+    )
+    assert create.exit_code == 0, create.output
+
+    # The server now holds this code and the first sample.
+    FakeHttpClient.interface_payload = {
+        **deepcopy(DEFAULT_INTERFACE_PAYLOAD),
+        "id": 12,
+        "title": "Pairwise",
+        "code": code,
+        "data_sample": {"image_a": "https://example.com/a.png", "image_b": "https://example.com/a.png"},
+        "versions": [{"id": 0, "code": code, "compiled": "compiled-body", "createdAt": "2026-01-01T00:00:00Z"}],
+    }
+    new_sample = {"image_a": "https://example.com/a.png", "image_b": "https://example.com/b.png"}
+    task.write_text(json.dumps(new_sample), encoding="utf-8")
+
+    update = runner.invoke(interface_cli.app, ["sync", str(file), "--token", "t", "--lse-url", "http://ls"])
+
+    assert update.exit_code == 0, update.output
+    sent = [
+        c for c in FakeHttpClient.instances[-1].calls if c[0] in ("POST", "PATCH") and c[2] and "data_sample" in c[2]
+    ]
+    assert sent, f"task.json change was not uploaded; output: {update.output}"
+    assert sent[-1][2]["data_sample"] == new_sample
+    # Only the sample changed: no new code version is appended.
+    assert sent[-1][0] == "PATCH" and sent[-1][2] == {"data_sample": new_sample}
+    assert not any(c[1].endswith("/append_versions/") for c in FakeHttpClient.instances[-1].calls)
+
+    # Nothing changed since: the sidecar now records the task.json hash, so the next sync is skipped.
+    again = runner.invoke(interface_cli.app, ["sync", str(file), "--token", "t", "--lse-url", "http://ls"])
+    assert again.exit_code == 0, again.output
+    assert "no changes" in again.output
