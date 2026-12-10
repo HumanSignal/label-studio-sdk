@@ -40,6 +40,7 @@ VALIDATOR_ASSETS = (
     "package.json",
     "package-lock.json",
     "interface-components-shim.mjs",
+    "screen-ds-lint.mjs",
     "validate.mjs",
     "scenario-runner.mjs",
 )
@@ -434,10 +435,13 @@ def _run_node_json(
         raise typer.Exit(code=2) from None
 
 
-def _run_validator(file: Path) -> dict[str, Any]:
+def _run_validator(file: Path, *, quality: bool = False) -> dict[str, Any]:
     cache_dir = _ensure_validator_ready()
+    args = ["node", str(cache_dir / "validate.mjs"), str(file.resolve())]
+    if quality:
+        args.append("--quality")
     return _run_node_json(
-        ["node", str(cache_dir / "validate.mjs"), str(file.resolve())],
+        args,
         timeout=15,
         timeout_label="validator",
     )
@@ -540,6 +544,32 @@ def _print_static_report(file: Path, report: dict[str, Any], *, overall_ok: bool
     metadata = report.get("metadata") or {}
     if metadata.get("specVersion"):
         typer.echo(f"  specVersion: {metadata['specVersion']}")
+    quality = report.get("quality")
+    if isinstance(quality, dict):
+        _print_quality_report(quality)
+
+
+def _plural(count: int, noun: str) -> str:
+    return f"{count} {noun}{'' if count == 1 else 's'}"
+
+
+def _print_quality_report(quality: dict[str, Any]) -> None:
+    """FIT-3587 findings: contract errors to fix, then style warnings a user's explicit request may override."""
+    errors = [finding for finding in quality.get("errors") or [] if isinstance(finding, dict)]
+    warnings = [finding for finding in quality.get("warnings") or [] if isinstance(finding, dict)]
+    typer.echo(
+        f"  quality: {_plural(len(errors), 'contract error')}, {_plural(len(warnings), 'style warning')}"
+    )
+    for finding in errors:
+        line = f"  error [contract/{finding.get('rule', '?')}] line {finding.get('line', '?')}: {finding.get('message', '')}"
+        if finding.get("fix"):
+            line += f" Fix: {finding['fix']}."
+        typer.echo(typer.style(line, fg=typer.colors.RED), err=True)
+    for finding in warnings:
+        line = f"  warn  [style/{finding.get('rule', '?')}] line {finding.get('line', '?')}: {finding.get('message', '')}"
+        if finding.get("fix"):
+            line += f" Fix: {finding['fix']}."
+        typer.echo(typer.style(line, fg=typer.colors.YELLOW))
 
 
 _STEP_MARKERS = {
@@ -1255,6 +1285,11 @@ def validate(
         help="Interaction scenario JS module.",
     ),
     as_json: bool = typer.Option(False, "--json", help="Print the raw JSON report."),
+    quality: bool = typer.Option(
+        False,
+        "--quality",
+        help="Also run the Screen design-system and contract check: contract errors fail, style warnings do not.",
+    ),
     token: str | None = typer.Option(None, "--token", envvar="LABEL_STUDIO_API_KEY", help="Label Studio API token."),
     lse_url: str | None = typer.Option(
         None,
@@ -1267,10 +1302,10 @@ def validate(
     source_path = file
     scenario = _resolve_bundle_file(source_path, scenario, SCENARIO_FILE_CANDIDATES)
     file = _resolve_interface_file(source_path)
-    report = _run_validator(file)
+    report = _run_validator(file, quality=quality)
     scenario_report = None
     if scenario is not None:
-        if report.get("ok"):
+        if report.get("staticOk", report.get("ok")):
             scenario_report = _run_scenarios(file, scenario, ctx=ctx, lse_url=lse_url, token=token)
         else:
             scenario_report = {

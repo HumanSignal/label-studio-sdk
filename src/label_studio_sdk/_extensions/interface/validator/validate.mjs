@@ -18,6 +18,10 @@
 //
 // Layer 8 (actual render) is intentionally skipped — that requires React + DOM
 // and is covered interactively by the playground.
+//
+// With `--quality`, the report also carries `quality`: FIT-3587's Screen design-system and contract check
+// (`screen-ds-lint.mjs`, bundled from the Interfaces agent's own check). Its contract errors fail validation;
+// its style warnings are overridable and never do.
 
 import { readFileSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -28,13 +32,21 @@ const SAME_RESULT_OBJECT_UNIT = String.raw`(?:(?!from_name\s*:)(?:\{(?:[^{}]|\{[
 const RESULT_TYPE_LITERAL = String.raw`\btype\s*:\s*["']([^"']+)["']`;
 
 const filePath = process.argv[2];
-if (!filePath || !existsSync(filePath)) {
-  process.stderr.write(`usage: node validate.mjs <file.jsx>\n`);
+const extraArgs = process.argv.slice(3);
+const unknownArgs = extraArgs.filter((arg) => arg !== "--quality");
+if (!filePath || !existsSync(filePath) || unknownArgs.length) {
+  process.stderr.write(`usage: node validate.mjs <file.jsx> [--quality]\n`);
   process.exit(2);
 }
 
 const source = readFileSync(filePath, "utf8");
 const report = validate(source, { filePath });
+if (extraArgs.includes("--quality")) {
+  // `ok` stays the overall verdict; `staticOk` keeps Layers 1–7's own, which gates `--scenario` runs.
+  report.staticOk = report.ok;
+  report.quality = await checkScreenQuality(source);
+  if (!report.quality.ok) report.ok = false;
+}
 // IMPORTANT: do not call process.exit() here. On non-TTY stdout (i.e. when
 // invoked from another process via pipe), `process.stdout.write` is async and
 // `process.exit` aborts before the OS pipe drains, truncating the JSON at
@@ -44,6 +56,21 @@ process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
 process.exitCode = report.ok ? 0 : 1;
 
 // ────────────────────────────────────────────────────────────────────────
+
+/**
+ * FIT-3587's check, loaded only for `--quality` so plain validation never depends on it. A crash in the check is
+ * reported as a warning, not as a contract error, and never costs the caller the rest of the report.
+ */
+async function checkScreenQuality(source) {
+  try {
+    const { lintScreenCode } = await import("./screen-ds-lint.mjs");
+    const { errors, warnings, hasLegacyEra1Patterns } = lintScreenCode(source);
+    return { ok: errors.length === 0, errors, warnings, hasLegacyEra1Patterns };
+  } catch (error) {
+    report.warnings.push({ stage: "quality", message: `Screen quality check could not run: ${error?.message ?? error}` });
+    return { ok: true, skipped: true, errors: [], warnings: [] };
+  }
+}
 
 function compileScreenBody(source) {
   const { code } = transform(source, {

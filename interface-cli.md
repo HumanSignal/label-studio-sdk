@@ -151,6 +151,7 @@ label-studio-sdk interface validate Screen.jsx
 label-studio-sdk interface validate Screen.jsx --scenario scenarios.js
 label-studio-sdk interface validate Screen.jsx --scenario scenarios.js --lse-url http://localhost:8080 --token "$LABEL_STUDIO_API_KEY"
 label-studio-sdk interface validate Screen.jsx --json
+label-studio-sdk interface validate Screen.jsx --quality
 ```
 
 Static validation checks:
@@ -162,6 +163,11 @@ Static validation checks:
 - missing optional exports
 - `getResults` and `parseResults` smoke tests (with a built-in pure-helper shim for `window.InterfaceComponents` `to*Results` / `from*Results` converters)
 - `outputSchema` and `parseResults` consistency
+
+`--quality` also runs the Screen design-system and contract check the in-app Interfaces agent runs after each edit, offline. The report lists two kinds of findings, and `--json` returns them under `quality.errors` and `quality.warnings`:
+
+- **Contract errors** fail validation: a name the sandbox does not serve (`EditorUI.*`, `window.InterfaceComponents.*`), a retired component, prop or value, a destructured global, an undefined design token, a Screen style that reaches into the design system's own styles, a raw control or a browser dialog the sandbox blocks. Each one names its line and, when there is one, the fix.
+- **Style warnings** never fail validation: colour literals, Tailwind classes, controls of different sizes in a row. A user's explicit request (a brand colour, say) overrides them.
 
 Scenario validation uses Playwright in a browser harness. For screens that reference `window.InterfaceComponents`, `validate --scenario` loads the Label Studio `editor-standalone` sandbox shell and preloads the referenced component chunks automatically—reusing a verified local `interface preview` cache snapshot when available, or fetching the bundle on demand when `LABEL_STUDIO_URL` (or `--lse-url`) and `LABEL_STUDIO_API_KEY` (or `--token`) are configured. Scenario files must default-export an array of scenario objects:
 
