@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import ntpath
 import os
 import re
 import shutil
 import subprocess
+import sys
 import uuid
 import webbrowser
 from dataclasses import dataclass
@@ -341,8 +343,41 @@ def _ensure_validator_assets(cache_dir: Path) -> None:
         shutil.rmtree(cache_dir / "node_modules")
 
 
+_WINDOWS_DIRECT_EXEC_SUFFIXES = (".exe", ".com", ".cmd", ".bat")
+
+
+def _resolve_executable(name: str) -> str | None:
+    """Resolve an executable on PATH for ``subprocess.run(..., shell=False)``.
+
+    On Windows, ``CreateProcess`` does not search ``PATHEXT`` for bare command names, so
+    ``subprocess.run(["npm", ...])`` raises ``FileNotFoundError`` for ``npm.cmd``. Passing the
+    resolved path lets ``CreateProcess`` launch ``.exe``/``.com``/``.cmd``/``.bat`` directly
+    without ``shell=True``.
+    """
+    resolved = shutil.which(name)
+    if sys.platform != "win32":
+        return resolved
+
+    if resolved is not None:
+        base, ext = ntpath.splitext(resolved)
+        if ext.lower() in _WINDOWS_DIRECT_EXEC_SUFFIXES:
+            return resolved
+        for suffix in _WINDOWS_DIRECT_EXEC_SUFFIXES:
+            candidate = f"{base}{suffix}"
+            if os.path.isfile(candidate):
+                return candidate
+
+    for suffix in _WINDOWS_DIRECT_EXEC_SUFFIXES:
+        candidate = shutil.which(f"{name}{suffix}")
+        if candidate is not None:
+            return candidate
+
+    return resolved
+
+
 def _ensure_validator_ready(*, require_scenario: bool = False) -> Path:
-    if shutil.which("node") is None:
+    node_bin = _resolve_executable("node")
+    if node_bin is None:
         typer.echo("error: `node` is required for interface validation. Install Node.js, then retry.", err=True)
         raise typer.Exit(code=2)
 
@@ -354,25 +389,25 @@ def _ensure_validator_ready(*, require_scenario: bool = False) -> Path:
         required_deps.extend(["playwright", "react", "react-dom"])
     missing = [dep for dep in required_deps if not (cache_dir / "node_modules" / dep).exists()]
     if missing:
-        if shutil.which("npm") is None:
+        npm_bin = _resolve_executable("npm")
+        if npm_bin is None:
             typer.echo("error: `npm` is required to install validator dependencies.", err=True)
             raise typer.Exit(code=2)
         typer.echo(f"installing interface validator deps (one-time): {', '.join(missing)}", err=True)
         result = subprocess.run(
-            ["npm", "install", "--silent", "--no-audit", "--no-fund"],
+            [npm_bin, "install", "--silent", "--no-audit", "--no-fund"],
             cwd=cache_dir,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=300,
         )
         if result.returncode != 0:
-            typer.echo(f"npm install failed:\n{result.stderr}", err=True)
+            detail = "\n".join(part.strip() for part in (result.stderr, result.stdout) if part and part.strip())
+            typer.echo(f"npm install failed:\n{detail}", err=True)
             raise typer.Exit(code=2)
     if require_scenario:
-        node_bin = shutil.which("node")
-        if node_bin is None:
-            typer.echo("error: `node` is required to run scenario validation.", err=True)
-            raise typer.Exit(code=2)
         probe = subprocess.run(
             [
                 node_bin,
@@ -383,10 +418,12 @@ def _ensure_validator_ready(*, require_scenario: bool = False) -> Path:
             cwd=cache_dir,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=30,
         )
         if probe.returncode != 0:
-            npx = shutil.which("npx")
+            npx = _resolve_executable("npx")
             if npx is None:
                 typer.echo("error: `npx` is required to install Playwright Chromium.", err=True)
                 raise typer.Exit(code=2)
@@ -396,6 +433,8 @@ def _ensure_validator_ready(*, require_scenario: bool = False) -> Path:
                 cwd=cache_dir,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=300,
             )
             if pw_install.returncode != 0:
@@ -419,7 +458,15 @@ def _run_node_json(
         env = dict(os.environ)
         env.update(extra_env)
     try:
-        result = subprocess.run(args, capture_output=True, text=True, timeout=timeout, env=env)
+        result = subprocess.run(
+            args,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+            env=env,
+        )
     except subprocess.TimeoutExpired:
         typer.echo(f"error: {timeout_label} timed out after {timeout}s", err=True)
         raise typer.Exit(code=2) from None
@@ -443,7 +490,8 @@ def _run_node_json(
 
 def _run_validator(file: Path, *, quality: bool = False) -> dict[str, Any]:
     cache_dir = _ensure_validator_ready()
-    args = ["node", str(cache_dir / "validate.mjs"), str(file.resolve())]
+    node_bin = _resolve_executable("node") or "node"
+    args = [node_bin, str(cache_dir / "validate.mjs"), str(file.resolve())]
     if quality:
         args.append("--quality")
     return _run_node_json(
@@ -486,7 +534,8 @@ def _run_scenarios(
         raise typer.Exit(code=2)
     cache_dir = _ensure_validator_ready(require_scenario=True)
     source = file.read_text(encoding="utf-8")
-    cmd = ["node", str(cache_dir / "scenario-runner.mjs"), str(file.resolve()), str(scenario.resolve())]
+    node_bin = _resolve_executable("node") or "node"
+    cmd = [node_bin, str(cache_dir / "scenario-runner.mjs"), str(file.resolve()), str(scenario.resolve())]
 
     if not screen_uses_interface_components(source):
         return _run_node_json(cmd, timeout=120, timeout_label="scenario runner")
@@ -1971,8 +2020,10 @@ def doctor(
 ) -> None:
     """Check local interface development prerequisites."""
     checks: list[tuple[str, bool, str]] = []
-    checks.append(("node", shutil.which("node") is not None, shutil.which("node") or "missing"))
-    checks.append(("npm", shutil.which("npm") is not None, shutil.which("npm") or "missing"))
+    node_bin = _resolve_executable("node")
+    npm_bin = _resolve_executable("npm")
+    checks.append(("node", node_bin is not None, node_bin or "missing"))
+    checks.append(("npm", npm_bin is not None, npm_bin or "missing"))
     token = _resolve_token(ctx)
     checks.append(("LABEL_STUDIO_API_KEY", bool(token), "set" if token else "missing"))
 

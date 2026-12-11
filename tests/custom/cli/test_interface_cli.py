@@ -1385,3 +1385,199 @@ def test_sync_uploads_task_json_when_only_the_sample_changed(monkeypatch: Any, t
     again = runner.invoke(interface_cli.app, ["sync", str(file), "--token", "t", "--lse-url", "http://ls"])
     assert again.exit_code == 0, again.output
     assert "no changes" in again.output
+
+
+def test_ensure_validator_ready_invokes_resolved_npm_path_for_windows_cmd(monkeypatch: Any, tmp_path: Path) -> None:
+    """FIT-3940: On Windows, CreateProcess cannot resolve bare 'npm' to npm.cmd; pass the resolved path."""
+    cache_dir = tmp_path / "validator-cache"
+    npm_cmd = r"C:\Program Files\nodejs\npm.CMD"
+    node_exe = r"C:\Program Files\nodejs\node.EXE"
+    calls: list[tuple[list[str], dict[str, Any]]] = []
+
+    def fake_which(name: str) -> str | None:
+        return {"node": node_exe, "npm": npm_cmd}.get(name)
+
+    def fake_run(args: list[str], **kwargs: Any) -> SimpleNamespace:
+        if args[0] in ("npm", "node", "npx"):
+            raise FileNotFoundError(2, "The system cannot find the file specified", args[0])
+        calls.append((list(args), dict(kwargs)))
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(interface_cli, "_validator_cache_dir", lambda: cache_dir)
+    monkeypatch.setattr(interface_cli.shutil, "which", fake_which)
+    monkeypatch.setattr(interface_cli.subprocess, "run", fake_run)
+
+    result_dir = interface_cli._ensure_validator_ready()
+
+    assert result_dir == cache_dir
+    assert len(calls) == 1
+    cmd, kwargs = calls[0]
+    assert cmd == [npm_cmd, "install", "--silent", "--no-audit", "--no-fund"]
+    assert kwargs["cwd"] == cache_dir
+    assert kwargs.get("shell") is not True
+    assert kwargs.get("encoding") == "utf-8"
+
+
+def test_ensure_validator_ready_prefers_windows_cmd_over_ps1_shim(monkeypatch: Any, tmp_path: Path) -> None:
+    """FIT-3940: Prefer CreateProcess-compatible .cmd siblings over .ps1 shims on Windows."""
+    cache_dir = tmp_path / "validator-cache"
+    node_dir = tmp_path / "nodejs"
+    node_dir.mkdir()
+    node_exe = node_dir / "node.exe"
+    npm_ps1 = node_dir / "npm.ps1"
+    npm_cmd = node_dir / "npm.cmd"
+    npx_ps1 = node_dir / "npx.ps1"
+    npx_cmd = node_dir / "npx.cmd"
+    for p in (node_exe, npm_ps1, npm_cmd, npx_ps1, npx_cmd):
+        p.write_text("", encoding="utf-8")
+
+    calls: list[list[str]] = []
+
+    def fake_which(name: str) -> str | None:
+        return {
+            "node": str(node_exe),
+            "npm": str(npm_ps1),
+            "npx": str(npx_ps1),
+        }.get(name)
+
+    def fake_run(args: list[str], **kwargs: Any) -> SimpleNamespace:
+        calls.append(list(args))
+        # Chromium probe returns non-zero so npx playwright install chromium executes.
+        if "--input-type=module" in args:
+            return SimpleNamespace(returncode=1, stdout="", stderr="")
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(interface_cli, "_validator_cache_dir", lambda: cache_dir)
+    monkeypatch.setattr(interface_cli.shutil, "which", fake_which)
+    monkeypatch.setattr(interface_cli.subprocess, "run", fake_run)
+
+    interface_cli._ensure_validator_ready(require_scenario=True)
+
+    assert len(calls) == 3
+    assert calls[0][0] == str(npm_cmd)
+    assert calls[1][0] == str(node_exe)
+    assert calls[2] == [str(npx_cmd), "playwright", "install", "chromium"]
+
+
+def test_ensure_validator_ready_falls_back_to_explicit_windows_cmd_lookup(monkeypatch: Any, tmp_path: Path) -> None:
+    """FIT-3940: Fall back to explicit .cmd lookup when PATHEXT omits .CMD on Windows."""
+    cache_dir = tmp_path / "validator-cache"
+    npm_cmd = r"C:\Program Files\nodejs\npm.cmd"
+    node_exe = r"C:\Program Files\nodejs\node.exe"
+    calls: list[list[str]] = []
+
+    def fake_which(name: str) -> str | None:
+        return {"node": node_exe, "npm.cmd": npm_cmd}.get(name)
+
+    def fake_run(args: list[str], **kwargs: Any) -> SimpleNamespace:
+        calls.append(list(args))
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(interface_cli, "_validator_cache_dir", lambda: cache_dir)
+    monkeypatch.setattr(interface_cli.shutil, "which", fake_which)
+    monkeypatch.setattr(interface_cli.subprocess, "run", fake_run)
+
+    interface_cli._ensure_validator_ready()
+
+    assert calls == [[npm_cmd, "install", "--silent", "--no-audit", "--no-fund"]]
+
+
+def test_run_validator_and_scenarios_invoke_resolved_node_path_with_utf8(monkeypatch: Any, tmp_path: Path) -> None:
+    """FIT-3940: Validator and scenario runner pass resolved node path and UTF-8 decoding."""
+    cache_dir = tmp_path / "validator-cache"
+    interface_cli._ensure_validator_assets(cache_dir)
+    for dep in ("sucrase", "playwright", "react", "react-dom"):
+        (cache_dir / "node_modules" / dep).mkdir(parents=True)
+    screen = tmp_path / "Screen.jsx"
+    screen.write_text("({ default: function Screen() { return null; } })\n", encoding="utf-8")
+    scenario = tmp_path / "scenarios.js"
+    scenario.write_text("export default [];\n", encoding="utf-8")
+
+    node_exe = r"C:\Program Files\nodejs\node.EXE"
+    recorded: list[tuple[list[str], dict[str, Any]]] = []
+
+    def fake_which(name: str) -> str | None:
+        return {"node": node_exe}.get(name)
+
+    def fake_run(args: list[str], **kwargs: Any) -> SimpleNamespace:
+        if args[0] == "node":
+            raise FileNotFoundError(2, "The system cannot find the file specified", args[0])
+        recorded.append((list(args), dict(kwargs)))
+        if "--input-type=module" in args:
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+        return SimpleNamespace(returncode=0, stdout=json.dumps({"ok": True, "errors": []}), stderr="")
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(interface_cli, "_validator_cache_dir", lambda: cache_dir)
+    monkeypatch.setattr(interface_cli.shutil, "which", fake_which)
+    monkeypatch.setattr(interface_cli.subprocess, "run", fake_run)
+
+    validate_report = interface_cli._run_validator(screen)
+    scenario_report = interface_cli._run_scenarios(screen, scenario)
+
+    assert validate_report["ok"] is True
+    assert scenario_report["ok"] is True
+    validate_call = next((c for c in recorded if str(cache_dir / "validate.mjs") in c[0]), None)
+    scenario_call = next((c for c in recorded if str(cache_dir / "scenario-runner.mjs") in c[0]), None)
+    assert validate_call is not None
+    assert validate_call[0][0] == node_exe
+    assert validate_call[1].get("encoding") == "utf-8"
+    assert scenario_call is not None
+    assert scenario_call[0][0] == node_exe
+    assert scenario_call[1].get("encoding") == "utf-8"
+
+
+def test_sync_installs_missing_validator_deps_using_resolved_npm_path_on_windows(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    """FIT-3940: End-to-end `interface sync` succeeds on Windows when validator deps are missing."""
+    cache_dir = tmp_path / "validator-cache"
+    screen = tmp_path / "Screen.jsx"
+    screen.write_text("({ default: function Screen() { return <div>synced</div>; } })\n", encoding="utf-8")
+
+    npm_cmd = r"C:\Program Files\nodejs\npm.CMD"
+    node_exe = r"C:\Program Files\nodejs\node.EXE"
+    executed: list[list[str]] = []
+
+    def fake_which(name: str) -> str | None:
+        return {"node": node_exe, "npm": npm_cmd}.get(name)
+
+    def fake_run(args: list[str], **kwargs: Any) -> SimpleNamespace:
+        if args[0] in ("npm", "node"):
+            raise FileNotFoundError(2, "The system cannot find the file specified", args[0])
+        executed.append(list(args))
+        if args[0] == npm_cmd:
+            (cache_dir / "node_modules" / "sucrase").mkdir(parents=True, exist_ok=True)
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+        return SimpleNamespace(returncode=0, stdout=json.dumps(_validator_report()), stderr="")
+
+    _reset_fake_http()
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(interface_cli, "_validator_cache_dir", lambda: cache_dir)
+    monkeypatch.setattr(interface_cli.shutil, "which", fake_which)
+    monkeypatch.setattr(interface_cli.subprocess, "run", fake_run)
+    monkeypatch.setattr(interface_cli.httpx, "Client", FakeHttpClient)
+
+    result = runner.invoke(
+        interface_cli.app,
+        [
+            "sync",
+            str(screen),
+            "--id",
+            "12",
+            "--token",
+            "token",
+            "--lse-url",
+            "http://ls",
+        ],
+    )
+
+    assert result.exit_code == 0, f"{result.output}\n{result.exception!r}"
+    assert "installing interface validator deps (one-time): sucrase" in result.output
+    assert executed[0] == [npm_cmd, "install", "--silent", "--no-audit", "--no-fund"]
+    assert executed[1][0] == node_exe
+    assert executed[1][1] == str(cache_dir / "validate.mjs")
+    assert FakeHttpClient.instances[-1].calls[1][1] == "http://ls/api/interfaces/12/append_versions/"
