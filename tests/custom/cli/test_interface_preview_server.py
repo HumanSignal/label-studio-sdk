@@ -767,3 +767,60 @@ def test_save_bff_permission_detail_scrubs_the_provided_token(tmp_path: Path) ->
 
     assert response.status_code == 403
     assert "provided-secret-token" not in response.text
+
+
+def test_save_bff_allows_append_versions_only_for_bound_interface(tmp_path: Path) -> None:
+    """FIT-3946: Local Playground Update appends a new version via BFF for the bound interface only."""
+    requests: list[httpx.Request] = []
+    bound_payloads: list[dict[str, Any]] = []
+
+    def upstream(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if request.method == "POST" and request.url.path == "/api/interfaces/":
+            return httpx.Response(
+                201,
+                json={"id": 77, "title": "Created", "workspace": 5, "versions": [{"id": 0}]},
+                request=request,
+            )
+        if request.method == "POST" and request.url.path == "/api/interfaces/77/append_versions/":
+            return httpx.Response(
+                200,
+                json={"id": 77, "title": "Updated", "workspace": 5, "versions": [{"id": 0}, {"id": 1}]},
+                request=request,
+            )
+        return httpx.Response(200, json={"ok": True}, request=request)
+
+    with (
+        httpx.Client(transport=httpx.MockTransport(upstream)) as upstream_client,
+        LocalPreviewServer(
+            asset_root=_assets(tmp_path),
+            upstream_origin="https://ls.example",
+            auth_header_provider=_static_auth({"Authorization": "Bearer server-secret"}),
+            upstream_client=upstream_client,
+            on_interface_bound=bound_payloads.append,
+        ) as server,
+    ):
+        bff = f"{server.host_origin}/{server.capability}/bff"
+
+        # Before binding, append_versions is forbidden
+        assert httpx.post(f"{bff}/api/interfaces/77/append_versions/", json={"versions": []}).status_code == 403
+
+        # Bind via create
+        created = httpx.post(f"{bff}/api/interfaces/", json={"title": "Created"})
+        assert created.status_code == 201
+
+        # Other interface IDs stay forbidden
+        assert httpx.post(f"{bff}/api/interfaces/99/append_versions/", json={"versions": []}).status_code == 403
+
+        # Bound interface append_versions succeeds and notifies binding callback
+        appended = httpx.post(
+            f"{bff}/api/interfaces/77/append_versions/",
+            json={"code": "v2", "compiled": "c2", "versions": [{"code": "v2", "compiled": "c2"}]},
+        )
+
+    assert appended.status_code == 200
+    assert appended.json()["versions"] == [{"id": 0}, {"id": 1}]
+    assert [r.url.path for r in requests] == ["/api/interfaces/", "/api/interfaces/77/append_versions/"]
+    assert all(r.headers["Authorization"] == "Bearer server-secret" for r in requests)
+    assert len(bound_payloads) == 2
+    assert bound_payloads[1]["versions"] == [{"id": 0}, {"id": 1}]

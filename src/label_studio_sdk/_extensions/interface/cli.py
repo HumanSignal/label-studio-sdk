@@ -737,6 +737,11 @@ def _persist_preview_binding(file: Path, base: str, payload: dict[str, Any]) -> 
     workspace = payload.get("workspace")
     if workspace is None or (isinstance(workspace, int) and not isinstance(workspace, bool)):
         entry["workspace"] = workspace
+    versions = payload.get("versions")
+    if isinstance(versions, list):
+        latest_version = _latest_version_id([version for version in versions if _is_record(version)])
+        if latest_version is not None:
+            entry["source_version"] = latest_version
     sidecar[base] = entry
     _write_sidecar(file, sidecar)
 
@@ -1064,17 +1069,30 @@ def _sync_interface(
                         else ("" if scenarios is not None else None)
                     )
                     existing_hash = _source_hash(existing.get("code") or "", existing_scenarios)
+                    published_source_version = (
+                        _latest_published_version_id_for_source(
+                            prev_versions,
+                            source_hash,
+                            include_scenarios=scenarios is not None,
+                            fallback_scenarios=existing_scenarios,
+                        )
+                        if publish and existing_hash == source_hash
+                        else None
+                    )
                     if (
                         existing_hash == source_hash
                         and task_data is not None
                         and task_data != existing.get("data_sample")
+                        and (not publish or published_source_version is not None)
                     ):
                         resp = client.patch(f"{base}/api/interfaces/{target_id}/", json={"data_sample": task_data})
                         resp.raise_for_status()
                         data = resp.json()
                         sample_only = True
                         status = "updated"
-                        source_version = (sidecar_entry or {}).get("source_version")
+                        source_version = (
+                            published_source_version if publish else (sidecar_entry or {}).get("source_version")
+                        )
                         if source_version is None:
                             source_version = _latest_version_id(prev_versions)
                         typer.echo(
@@ -1085,12 +1103,6 @@ def _sync_interface(
                         )
                     elif existing_hash == source_hash:
                         if publish:
-                            published_source_version = _latest_published_version_id_for_source(
-                                prev_versions,
-                                source_hash,
-                                include_scenarios=scenarios is not None,
-                                fallback_scenarios=existing_scenarios,
-                            )
                             if published_source_version is not None:
                                 typer.echo(
                                     f"no changes vs published interface #{target_id}, skipping. "

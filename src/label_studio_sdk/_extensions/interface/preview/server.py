@@ -21,8 +21,10 @@ _ALLOWED_BFF_ROUTES = (
     ("GET", re.compile(r"^/api/workspaces/$")),
     ("POST", re.compile(r"^/api/interfaces/$")),
     ("PATCH", re.compile(r"^/api/interfaces/[0-9]+/$")),
+    ("POST", re.compile(r"^/api/interfaces/[0-9]+/append_versions/$")),
 )
 _PATCH_INTERFACE_RE = re.compile(r"^/api/interfaces/([0-9]+)/$")
+_APPEND_VERSIONS_RE = re.compile(r"^/api/interfaces/([0-9]+)/append_versions/$")
 _MAX_BFF_BODY_BYTES = 5 * 1024 * 1024
 _PERMISSION_DENIED_FALLBACK = "You do not have permission to perform this action in Label Studio."
 # Interface Components files the sandbox may fetch on first use (FIT-3237): content-hashed chunks, CSS,
@@ -286,6 +288,20 @@ class LocalPreviewServer:
         if self._on_interface_bound is not None:
             self._on_interface_bound(payload)
 
+    def _notify_interface_updated_response(self, content: bytes) -> None:
+        if self._on_interface_bound is None:
+            return
+        try:
+            payload = json.loads(content)
+        except (TypeError, ValueError):
+            return
+        if not isinstance(payload, dict):
+            return
+        updated_id = payload.get("id")
+        if not isinstance(updated_id, int) or isinstance(updated_id, bool):
+            return
+        self._on_interface_bound(payload)
+
     def _permission_denied_detail(self, content: bytes, sent_headers: dict[str, str]) -> str:
         """Upstream 403 ``detail`` for the Save UI, or a generic message if unusable or credential-bearing."""
         try:
@@ -310,10 +326,13 @@ class LocalPreviewServer:
         if bound_id is None:
             # Create-only until a sidecar id is published or a create response binds one.
             return method == "POST" and upstream_path == "/api/interfaces/"
-        if method != "PATCH":
-            return False
-        match = _PATCH_INTERFACE_RE.fullmatch(upstream_path)
-        return match is not None and int(match.group(1)) == bound_id
+        if method == "PATCH":
+            match = _PATCH_INTERFACE_RE.fullmatch(upstream_path)
+            return match is not None and int(match.group(1)) == bound_id
+        if method == "POST":
+            match = _APPEND_VERSIONS_RE.fullmatch(upstream_path)
+            return match is not None and int(match.group(1)) == bound_id
+        return False
 
     def _host_handler(self) -> type[BaseHTTPRequestHandler]:
         owner = self
@@ -507,12 +526,13 @@ class LocalPreviewServer:
                     else:
                         self._json_error(HTTPStatus.UNAUTHORIZED, "Label Studio authentication failed")
                     return
-                if (
-                    method == "POST"
-                    and upstream_path == "/api/interfaces/"
-                    and HTTPStatus.OK <= response.status_code < HTTPStatus.MULTIPLE_CHOICES
-                ):
-                    owner._bind_interface_id_from_create_response(response.content)
+                if HTTPStatus.OK <= response.status_code < HTTPStatus.MULTIPLE_CHOICES:
+                    if method == "POST" and upstream_path == "/api/interfaces/":
+                        owner._bind_interface_id_from_create_response(response.content)
+                    elif (method == "POST" and _APPEND_VERSIONS_RE.fullmatch(upstream_path)) or (
+                        method == "PATCH" and _PATCH_INTERFACE_RE.fullmatch(upstream_path)
+                    ):
+                        owner._notify_interface_updated_response(response.content)
                 if create_locked:
                     with owner._condition:
                         owner._create_in_flight = False

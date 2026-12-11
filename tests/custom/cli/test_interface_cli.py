@@ -1581,3 +1581,71 @@ def test_sync_installs_missing_validator_deps_using_resolved_npm_path_on_windows
     assert executed[1][0] == node_exe
     assert executed[1][1] == str(cache_dir / "validate.mjs")
     assert FakeHttpClient.instances[-1].calls[1][1] == "http://ls/api/interfaces/12/append_versions/"
+
+
+def test_sync_publish_does_not_take_sample_only_path_when_only_draft_matches_code(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    """sync --publish must still append a published version when task.json changed on an unpublished draft."""
+    file = tmp_path / "Screen.jsx"
+    file.write_text("old\n", encoding="utf-8")
+    task = tmp_path / "task.json"
+    task.write_text('{"text": "Updated task"}', encoding="utf-8")
+    _reset_fake_http()
+    FakeHttpClient.interface_payload = {
+        **deepcopy(DEFAULT_INTERFACE_PAYLOAD),
+        "code": "old",
+        "data_sample": {"text": "Old task"},
+        "versions": [
+            {
+                "id": 0,
+                "code": "old",
+                "compiled": "compiled-old",
+                "createdAt": "2026-01-01T00:00:00Z",
+                "unpublished": True,
+            }
+        ],
+    }
+    monkeypatch.setattr(interface_cli, "_run_validator", lambda _file: _validator_report())
+    monkeypatch.setattr(interface_cli.httpx, "Client", FakeHttpClient)
+
+    result = runner.invoke(
+        interface_cli.app,
+        [
+            "sync",
+            str(file),
+            "--id",
+            "12",
+            "--publish",
+            "--token",
+            "token",
+            "--lse-url",
+            "http://ls",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    client = FakeHttpClient.instances[-1]
+    assert client.calls[1][0] == "POST"
+    assert client.calls[1][1] == "http://ls/api/interfaces/12/append_versions/"
+    payload = client.calls[1][2]
+    assert payload is not None
+    assert payload["data_sample"] == {"text": "Updated task"}
+    assert "unpublished" not in payload["versions"][0]
+
+
+def test_persist_preview_binding_records_latest_source_version(tmp_path: Path) -> None:
+    file = tmp_path / "Screen.jsx"
+    file.write_text("({ default: function Screen() { return null; } })\n", encoding="utf-8")
+
+    interface_cli._persist_preview_binding(
+        file,
+        "http://ls",
+        {"id": 12, "title": "Local BBOX", "workspace": 3, "versions": [{"id": 0}, {"id": 1}]},
+    )
+
+    sidecar = json.loads((tmp_path / "Screen.jsx.ls-interface.json").read_text(encoding="utf-8"))
+    assert sidecar["http://ls"]["interface_id"] == 12
+    assert sidecar["http://ls"]["title"] == "Local BBOX"
+    assert sidecar["http://ls"]["workspace"] == 3
+    assert sidecar["http://ls"]["source_version"] == 1
