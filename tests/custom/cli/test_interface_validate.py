@@ -402,3 +402,105 @@ def test_validate_succeeds_on_multi_control_image_bbox_fixture() -> None:
     report = _loads_cli_json(result)
     assert report["ok"] is True
     assert report["errors"] == []
+
+
+PAIRWISE_CRITERIA_SCREEN = """
+const CHOICES = ["item1", "item2", "tie", "na"];
+
+function Screen() {
+  return null;
+}
+
+function getResults(regions = []) {
+  return (regions || [])
+    .filter((r) => r.type === "criterion")
+    .map((r) => ({
+      id: r.id,
+      from_name: "criteria",
+      to_name: "image",
+      type: "__RESULT_TYPE__",
+      value: { __RESULT_TYPE__: [r.choice], criterionId: r.criterionId },
+    }));
+}
+
+function parseResults(results = []) {
+  return {
+    regions: (results || [])
+      .filter((r) => r.from_name === "criteria")
+      .map((r, i) => ({
+        id: r.id || `c-${i}`,
+        type: "criterion",
+        choice: (r.value?.__RESULT_TYPE__ || r.value?.choices || r.value?.labels || [r.value?.choice])[0],
+        criterionId: r.value?.criterionId,
+      })),
+    relations: [],
+  };
+}
+
+({
+  default: Screen,
+  paramsSchema: { type: "object", properties: {} },
+  outputSchema: {
+    type: "object",
+    properties: {
+      criteria: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            choice: { type: "string", enum: CHOICES },
+            criterionId: { type: "string" },
+          },
+        },
+      },
+    },
+  },
+  getResults,
+  parseResults,
+})
+"""
+
+
+def test_validate_flags_choices_on_an_array_of_object_field_like_submit_does(tmp_path: Path) -> None:
+    """FIT-3891: the server rejects a "choices" result on an unmarked array-of-object field (it expects "labels");
+    `interface validate` must report it before a real submit."""
+    _require_node_and_npm()
+    screen = tmp_path / "Screen.jsx"
+    screen.write_text(PAIRWISE_CRITERIA_SCREEN.replace("__RESULT_TYPE__", "choices"), encoding="utf-8")
+
+    result = runner.invoke(interface_cli.app, ["validate", "--json", str(screen)])
+
+    report = _loads_cli_json(result)
+    assert result.exit_code == 1, report
+    assert any('has type "choices" but expected "labels"' in err["message"] for err in report["errors"]), report
+
+
+def test_validate_accepts_labels_on_an_array_of_object_field(tmp_path: Path) -> None:
+    _require_node_and_npm()
+    screen = tmp_path / "Screen.jsx"
+    screen.write_text(PAIRWISE_CRITERIA_SCREEN.replace("__RESULT_TYPE__", "labels"), encoding="utf-8")
+
+    result = runner.invoke(interface_cli.app, ["validate", "--json", str(screen)])
+
+    report = _loads_cli_json(result)
+    assert not any("but expected" in err["message"] for err in report["errors"]), report
+
+
+def test_validate_flags_choices_when_from_name_and_type_are_constants(tmp_path: Path) -> None:
+    """FIT-3891: generated Screens often build from_name/type from constants; the check reads what getResults actually
+    emits (runtime probe), not the source text, so this shape is caught too."""
+    _require_node_and_npm()
+    source = PAIRWISE_CRITERIA_SCREEN.replace("__RESULT_TYPE__", "choices")
+    source = 'const CRITERIA_FIELD = "criteria";\nconst RESULT_TYPE = "choices";\n' + source
+    source = source.replace('from_name: "criteria"', "from_name: CRITERIA_FIELD").replace(
+        'type: "choices"', "type: RESULT_TYPE"
+    )
+    assert "from_name: CRITERIA_FIELD" in source and "type: RESULT_TYPE" in source
+    screen = tmp_path / "Screen.jsx"
+    screen.write_text(source, encoding="utf-8")
+
+    result = runner.invoke(interface_cli.app, ["validate", "--json", str(screen)])
+
+    report = _loads_cli_json(result)
+    assert result.exit_code == 1, report
+    assert any('has type "choices" but expected "labels"' in err["message"] for err in report["errors"]), report

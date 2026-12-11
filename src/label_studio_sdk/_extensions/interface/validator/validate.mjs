@@ -398,9 +398,15 @@ function validate(source, options = {}) {
     // annotation results (same mapping the Prompter pipeline uses), and feeds
     // that into parseResults. Catches deserializers that work for hand-built
     // results but not for ones produced by the Prompter.
-    const consistency = validateOutputSchemaConsistency(mod, source);
+    const observed = {};
+    const consistency = validateOutputSchemaConsistency(mod, source, observed);
     if (!consistency.ok && consistency.error) {
       errors.push({ stage: "consistency", message: consistency.error });
+    }
+
+    // ── layer 7a: result types the server rejects on array-of-object fields ──
+    for (const message of validateArrayOfObjectResultTypes(mod, source, observed.results)) {
+      errors.push({ stage: "consistency", message });
     }
 
     // ── layer 7b: sibling task.json schema & envelope sanity ─────────────
@@ -1157,6 +1163,109 @@ function outputToLsRegions(llmOutput, outputSchema, parseResults, getResults, to
   return regions;
 }
 
+/**
+ * FIT-3891: the server saves an unmarked array-of-object output field as "labels" results and rejects a classic type
+ * such as "choices" on submit. The mock round trip above skips array-of-object fields, so this check reads the type
+ * getResults emits for each such field. Custom container types (e.g. "documentai") are left alone.
+ */
+// `runtimeResults` is what getResults actually emitted in the consistency round trip; it is the source of truth for
+// each field's result type, so a from_name or type written as a constant is still seen (FIT-3891). The source regex is
+// only a fallback for fields the round trip did not reach.
+function validateArrayOfObjectResultTypes(mod, source, runtimeResults) {
+  const properties = mod.outputSchema?.properties;
+  if (!properties || typeof properties !== "object") return [];
+  const runtimeTypes = new Map();
+  for (const r of Array.isArray(runtimeResults) ? runtimeResults : []) {
+    if (!r || typeof r.from_name !== "string" || typeof r.type !== "string") continue;
+    if (!runtimeTypes.has(r.from_name)) runtimeTypes.set(r.from_name, new Set());
+    runtimeTypes.get(r.from_name).add(r.type);
+  }
+  // Classic result types the server rejects on an unmarked array-of-object field (it expects "labels"). Declared here,
+  // not at module scope: validate() runs at import time, before later top-level constants are initialized.
+  // Mirrors the server's rule (FIT-3891): a classic LS type (_EXPLICIT_LS_RESULT_TYPES) or "submission" needs
+  // "labels" or an explicit marker; any other type is the interface's own container (e.g. Document AI's "documentai").
+  const classicMismatchTypes = new Set([
+    "choices", "number", "rating", "textarea", "datetime", "pairwise", "ranker", "taxonomy",
+    "videorectangle", "videovector", "videomasks", "timelinelabels", "chatmessage", "submission",
+  ]);
+  const messages = [];
+  for (const [key, rawDef] of Object.entries(properties)) {
+    if (!rawDef || typeof rawDef !== "object" || rawDef["x-ls-type"] || rawDef["x-ls-region"]) continue;
+    let fieldType = rawDef.type ?? "string";
+    if (Array.isArray(fieldType)) fieldType = fieldType.find((t) => t !== "null") ?? "string";
+    const items = Array.isArray(rawDef.items) ? rawDef.items[0] : rawDef.items;
+    if (fieldType !== "array" || items?.type !== "object") continue;
+    if (!runtimeTypes.has(key)) {
+      for (const type of probeArrayFieldResultTypes(mod, source, key, items)) {
+        if (!runtimeTypes.has(key)) runtimeTypes.set(key, new Set());
+        runtimeTypes.get(key).add(type);
+      }
+    }
+    const candidates = runtimeTypes.has(key)
+      ? [...runtimeTypes.get(key)]
+      : source
+        ? [getResultsResultTypeForField(key, source)]
+        : [];
+    const emitted = candidates.find((type) => classicMismatchTypes.has(type));
+    if (!emitted) continue;
+    messages.push(
+      `Result field "${key}" has type "${emitted}" but expected "labels": "${key}" is an array of objects in ` +
+        `outputSchema, which Label Studio saves as "labels" results, so a real submit rejects "${emitted}". Emit ` +
+        `type "labels" (value: { labels: [...], ... }) from getResults, or declare the field differently.`,
+    );
+  }
+  return messages;
+}
+
+// The mock round trip skips array-of-object fields, so probe each one directly: hand parseResults a stored result for
+// the field (as "labels" and as "choices", the two shapes Screens read back) and record the types getResults emits for
+// it. Runs the module's real code, so constants and helpers that build from_name/type are seen.
+function probeArrayFieldResultTypes(mod, source, key, items) {
+  if (typeof mod.parseResults !== "function" || typeof mod.getResults !== "function") return [];
+  const sampleFor = (def) => {
+    if (Array.isArray(def?.enum) && def.enum.length > 0) return def.enum[0];
+    const t = Array.isArray(def?.type) ? def.type.find((x) => x !== "null") : def?.type;
+    if (t === "number" || t === "integer") return 1;
+    if (t === "boolean") return true;
+    if (t === "array") return [sampleFor(def.items ?? {})];
+    return "sample";
+  };
+  const itemValue = {};
+  for (const [prop, def] of Object.entries(items?.properties ?? {})) itemValue[prop] = sampleFor(def);
+  const label = Object.values(itemValue).find((v) => typeof v === "string") ?? "sample";
+  const toNames = [...inferCandidateToNames(mod, source)];
+  const toName = toNames[0] ?? "data";
+  // A Screen that keeps results it does not own returns the stored result as is, so a type equal to the probe's own
+  // input only counts when both probes produce it; a type the Screen changed the result to always counts.
+  const emittedBy = new Map();
+  for (const type of ["labels", "choices"]) {
+    const stored = [
+      {
+        id: `probe-${type}`,
+        from_name: key,
+        to_name: toName,
+        type,
+        value: { ...itemValue, labels: [label], choices: [label], start: 0, end: 1, x: 10, y: 10, width: 10, height: 10 },
+      },
+    ];
+    try {
+      const parsed = mod.parseResults(stored);
+      const regions = Array.isArray(parsed) ? parsed : (parsed?.regions ?? []);
+      const relations = Array.isArray(parsed) ? [] : (parsed?.relations ?? []);
+      if (!regions.length) continue;
+      const out = mod.getResults(regions, relations);
+      for (const r of Array.isArray(out) ? out : []) {
+        if (r?.from_name !== key || typeof r.type !== "string") continue;
+        if (!emittedBy.has(r.type)) emittedBy.set(r.type, new Set());
+        emittedBy.get(r.type).add(type);
+      }
+    } catch {
+      // A Screen that cannot read this shape back is reported by the round-trip layers, not here.
+    }
+  }
+  return [...emittedBy].filter(([emitted, inputs]) => inputs.size === 2 || !inputs.has(emitted)).map(([emitted]) => emitted);
+}
+
 function validateArrayOutputSerialization(mod, source, mockResults) {
   const outputSchema = mod.outputSchema;
   const getResults = mod.getResults;
@@ -1220,7 +1329,7 @@ function validateArrayOutputSerialization(mod, source, mockResults) {
   return { ok: false, error: `Array output serialization validation failed:\n${failures.join("\n")}` };
 }
 
-function validateOutputSchemaConsistency(mod, source) {
+function validateOutputSchemaConsistency(mod, source, observed = {}) {
   const outputSchema = mod.outputSchema;
   const parseResults = mod.parseResults;
   const getResults = mod.getResults;
@@ -1268,6 +1377,7 @@ function validateOutputSchemaConsistency(mod, source) {
         error: `getResults crashed when re-serializing parsed outputSchema results: ${err instanceof Error ? err.message : String(err)}.`,
       };
     }
+    if (Array.isArray(reSerialized)) observed.results = reSerialized;
     if (!Array.isArray(reSerialized) || reSerialized.length === 0) {
       return {
         ok: false,
