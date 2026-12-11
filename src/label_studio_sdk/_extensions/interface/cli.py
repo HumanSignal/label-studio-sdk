@@ -1070,11 +1070,15 @@ def _sync_interface(
                     )
                     existing_hash = _source_hash(existing.get("code") or "", existing_scenarios)
                     published_source_version = (
-                        _latest_published_version_id_for_source(
-                            prev_versions,
-                            source_hash,
-                            include_scenarios=scenarios is not None,
-                            fallback_scenarios=existing_scenarios,
+                        (
+                            0
+                            if not prev_versions and (existing.get("code") or "").strip()
+                            else _latest_published_version_id_for_source(
+                                prev_versions,
+                                source_hash,
+                                include_scenarios=scenarios is not None,
+                                fallback_scenarios=existing_scenarios,
+                            )
                         )
                         if publish and existing_hash == source_hash
                         else None

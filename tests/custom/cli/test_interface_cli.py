@@ -465,6 +465,79 @@ def test_sync_publish_does_not_skip_matching_local_draft(monkeypatch: Any, tmp_p
     assert "unpublished" not in payload["versions"][0]
 
 
+def test_sync_publish_skips_unchanged_versionless_interface(monkeypatch: Any, tmp_path: Path) -> None:
+    """FIT-3944: a versionless remote interface already represents published v0 when code matches."""
+    file = tmp_path / "Screen.jsx"
+    file.write_text("same\n", encoding="utf-8")
+    _reset_fake_http()
+    FakeHttpClient.interface_payload = {
+        **deepcopy(DEFAULT_INTERFACE_PAYLOAD),
+        "code": "same",
+        "versions": [],
+    }
+    monkeypatch.setattr(interface_cli, "_run_validator", lambda _file: _validator_report())
+    monkeypatch.setattr(interface_cli.httpx, "Client", FakeHttpClient)
+
+    result = runner.invoke(
+        interface_cli.app,
+        [
+            "sync",
+            str(file),
+            "--id",
+            "12",
+            "--publish",
+            "--token",
+            "token",
+            "--lse-url",
+            "http://ls",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "no changes vs published interface #12" in result.output
+    assert FakeHttpClient.instances[-1].calls == [("GET", "http://ls/api/interfaces/12/", None)]
+
+
+def test_sync_publish_updates_sample_only_on_unchanged_versionless_interface(monkeypatch: Any, tmp_path: Path) -> None:
+    """FIT-3944: sync --publish patches sample data without creating a duplicate version when remote is versionless."""
+    file = tmp_path / "Screen.jsx"
+    file.write_text("same\n", encoding="utf-8")
+    task = tmp_path / "task.json"
+    task.write_text('{"text": "Updated task"}', encoding="utf-8")
+    _reset_fake_http()
+    FakeHttpClient.interface_payload = {
+        **deepcopy(DEFAULT_INTERFACE_PAYLOAD),
+        "code": "same",
+        "data_sample": {"text": "Old task"},
+        "versions": [],
+    }
+    monkeypatch.setattr(interface_cli, "_run_validator", lambda _file: _validator_report())
+    monkeypatch.setattr(interface_cli.httpx, "Client", FakeHttpClient)
+
+    result = runner.invoke(
+        interface_cli.app,
+        [
+            "sync",
+            str(file),
+            "--id",
+            "12",
+            "--publish",
+            "--token",
+            "token",
+            "--lse-url",
+            "http://ls",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert FakeHttpClient.instances[-1].calls == [
+        ("GET", "http://ls/api/interfaces/12/", None),
+        ("PATCH", "http://ls/api/interfaces/12/", {"data_sample": {"text": "Updated task"}}),
+    ]
+    sidecar = json.loads((tmp_path / "Screen.jsx.ls-interface.json").read_text(encoding="utf-8"))
+    assert sidecar["http://ls"]["source_version"] == 0
+
+
 def test_pull_writes_local_bundle_and_sidecar(monkeypatch: Any, tmp_path: Path) -> None:
     _reset_fake_http()
     FakeHttpClient.interface_payload = {

@@ -289,6 +289,7 @@ def test_publish_rejects_bool_interface_id(tmp_path: Path) -> None:
         ("GET", "/api/workspaces/", None),
         ("POST", "/api/interfaces/", None),
         ("PATCH", "/api/interfaces/12/", 12),
+        ("POST", "/api/interfaces/12/append_versions/", 12),
     ),
 )
 def test_save_bff_rejects_all_requests_without_auth_headers(
