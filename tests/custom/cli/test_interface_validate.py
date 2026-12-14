@@ -760,3 +760,196 @@ def test_validate_document_ocr_system_template_accepts_pdf_only_sample(tmp_path:
     res = runner.invoke(interface_cli.app, ["validate", "--json", str(tmp_path / "Screen.jsx")])
     report = _loads_cli_json(res)
     assert not any(err.get("stage") == "task-data" for err in report["errors"]), report
+
+
+def _image_screen(body: str) -> str:
+    return (
+        body
+        + """
+function getResults() {
+  return [];
+}
+
+function parseResults() {
+  return { regions: [], relations: [] };
+}
+
+({
+  default: Screen,
+  paramsSchema: { type: "object", properties: {} },
+  outputSchema: { type: "object", properties: {} },
+  getResults,
+  parseResults,
+})
+"""
+    )
+
+
+def test_validate_rejects_unbounded_hand_rolled_image_pan_setter(tmp_path: Path) -> None:
+    """FIT-3970: a local keypoint screen that hand-rolls setPan({ x: start.x + e.clientX - originX, ... })
+    without clamping lets users drag the image completely off-canvas; `interface validate` must catch it."""
+    _require_node_and_npm()
+    screen = tmp_path / "Screen.jsx"
+    screen.write_text(
+        _image_screen(
+            """
+function Screen(props) {
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const startPan = (event) => {
+    const originX = event.clientX;
+    const originY = event.clientY;
+    const start = { x: pan.x, y: pan.y };
+    const move = (e) => {
+      setPan({ x: start.x + e.clientX - originX, y: start.y + e.clientY - originY });
+    };
+    window.addEventListener("pointermove", move);
+  };
+  return (
+    <div onPointerDown={startPan} style={{ position: "relative", overflow: "hidden" }}>
+      <img src={props.task?.data?.image || ""} alt="" style={{ transform: `translate(${pan.x}px, ${pan.y}px)` }} />
+    </div>
+  );
+}
+"""
+        ),
+        encoding="utf-8",
+    )
+
+    result = runner.invoke(interface_cli.app, ["validate", "--json", str(screen)])
+
+    report = _loads_cli_json(result)
+    assert result.exit_code == 1, report
+    assert any(err["stage"] == "pan-bounds" for err in report["errors"]), report
+
+
+def test_validate_rejects_unbounded_three_arg_pan_view(tmp_path: Path) -> None:
+    """FIT-3939 / FIT-3970: old 3-arg panView(view, dx, dy) without viewport/fitted dimensions lets the image
+    leave the canvas; `interface validate` must reject it."""
+    _require_node_and_npm()
+    screen = tmp_path / "Screen.jsx"
+    screen.write_text(
+        _image_screen(
+            """
+function panView(view, dx, dy) {
+  return { ...view, x: view.x + dx, y: view.y + dy };
+}
+function Screen(props) {
+  const [view, setView] = useState({ scale: 1, x: 0, y: 0 });
+  const onMove = (ev) => {
+    setView((v) => panView(v, ev.movementX, ev.movementY));
+  };
+  return (
+    <div onPointerMove={onMove} style={{ position: "relative", overflow: "hidden" }}>
+      <img src={props.task?.data?.image || ""} alt="" />
+    </div>
+  );
+}
+"""
+        ),
+        encoding="utf-8",
+    )
+
+    result = runner.invoke(interface_cli.app, ["validate", "--json", str(screen)])
+
+    report = _loads_cli_json(result)
+    assert result.exit_code == 1, report
+    assert any(err["stage"] == "pan-bounds" for err in report["errors"]), report
+
+
+def test_validate_accepts_bounded_pan_view_and_clamped_pan_handlers(tmp_path: Path) -> None:
+    """FIT-3970: bounded 6-arg panView, clamped setPan, and native scrollLeft/scrollTop panning must pass."""
+    _require_node_and_npm()
+    bounded_pan_view = _image_screen(
+        """
+function panView(view, dx, dy, viewportEl, fittedWidth, fittedHeight) {
+  const box = viewportEl?.getBoundingClientRect?.();
+  if (!box || !(box.width > 0) || !(box.height > 0) || !(fittedWidth > 0) || !(fittedHeight > 0)) {
+    return { ...view, x: view.x + dx, y: view.y + dy };
+  }
+  const clampAxis = (delta, pos, content, size) => {
+    const toStart = 0 - pos;
+    const toEnd = size - (pos + content);
+    return Math.max(Math.min(0, toStart, toEnd), Math.min(Math.max(0, toStart, toEnd), delta));
+  };
+  return {
+    ...view,
+    x: view.x + clampAxis(dx, view.x, fittedWidth * view.scale, box.width),
+    y: view.y + clampAxis(dy, view.y, fittedHeight * view.scale, box.height),
+  };
+}
+function Screen(props) {
+  const viewportRef = useRef(null);
+  const [view, setView] = useState({ scale: 1, x: 0, y: 0 });
+  const fitted = { width: 800, height: 600 };
+  const onMove = (ev) => {
+    const dx = ev.movementX;
+    const dy = ev.movementY;
+    setView((v) => panView(v, dx, dy, viewportRef.current, fitted.width, fitted.height));
+  };
+  return (
+    <div ref={viewportRef} onPointerMove={onMove} style={{ position: "relative", overflow: "hidden" }}>
+      <img src={props.task?.data?.image || ""} alt="" />
+    </div>
+  );
+}
+"""
+    )
+    clamped_custom_pan = _image_screen(
+        """
+function clampPan(nextPan, dispW, dispH, vpW, vpH) {
+  const maxX = Math.abs(vpW - dispW) / 2;
+  const maxY = Math.abs(vpH - dispH) / 2;
+  return {
+    x: Math.max(-maxX, Math.min(maxX, nextPan.x)),
+    y: Math.max(-maxY, Math.min(maxY, nextPan.y)),
+  };
+}
+function Screen(props) {
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const startPan = (event) => {
+    const originX = event.clientX;
+    const originY = event.clientY;
+    const start = { x: pan.x, y: pan.y };
+    const move = (e) => {
+      setPan(clampPan({ x: start.x + e.clientX - originX, y: start.y + e.clientY - originY }, 800, 600, 800, 600));
+    };
+    window.addEventListener("pointermove", move);
+  };
+  return (
+    <div onPointerDown={startPan}>
+      <img src={props.task?.data?.image || ""} alt="" />
+    </div>
+  );
+}
+"""
+    )
+    scroll_pan = _image_screen(
+        """
+function Screen(props) {
+  const boxRef = useRef(null);
+  const [panStart, setPanStart] = useState({ x: 0, y: 0, scrollLeft: 0, scrollTop: 0 });
+  const onDown = (e) => setPanStart({ x: e.clientX, y: e.clientY, scrollLeft: boxRef.current?.scrollLeft || 0, scrollTop: boxRef.current?.scrollTop || 0 });
+  const onMove = (e) => {
+    if (!boxRef.current) return;
+    boxRef.current.scrollLeft = panStart.scrollLeft - (e.clientX - panStart.x);
+    boxRef.current.scrollTop = panStart.scrollTop - (e.clientY - panStart.y);
+  };
+  return (
+    <div ref={boxRef} onMouseDown={onDown} onMouseMove={onMove}>
+      <img src={props.task?.data?.image || ""} alt="" />
+    </div>
+  );
+}
+"""
+    )
+    for name, src in [
+        ("BoundedPanView.jsx", bounded_pan_view),
+        ("ClampedCustomPan.jsx", clamped_custom_pan),
+        ("ScrollPan.jsx", scroll_pan),
+    ]:
+        screen = tmp_path / name
+        screen.write_text(src, encoding="utf-8")
+        result = runner.invoke(interface_cli.app, ["validate", "--json", str(screen)])
+        report = _loads_cli_json(result)
+        assert result.exit_code == 0, f"{name}: {report}"
+        assert not any(err["stage"] == "pan-bounds" for err in report["errors"]), f"{name}: {report}"
