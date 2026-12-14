@@ -1558,6 +1558,99 @@ def test_ensure_validator_ready_falls_back_to_explicit_windows_cmd_lookup(monkey
     assert calls == [[npm_cmd, "install", "--silent", "--no-audit", "--no-fund"]]
 
 
+def test_ensure_validator_ready_uses_cmd_sibling_of_extensionless_npm_script(monkeypatch: Any, tmp_path: Path) -> None:
+    """shutil.which can return the extensionless POSIX `npm` script on Windows; launch npm.cmd next to it."""
+    cache_dir = tmp_path / "validator-cache"
+    node_dir = tmp_path / "nodejs"
+    node_dir.mkdir()
+    node_exe = node_dir / "node.exe"
+    npm_script = node_dir / "npm"
+    npm_cmd = node_dir / "npm.cmd"
+    for p in (node_exe, npm_script, npm_cmd):
+        p.write_text("", encoding="utf-8")
+    calls: list[list[str]] = []
+
+    def fake_which(name: str) -> str | None:
+        return {"node": str(node_exe), "npm": str(npm_script)}.get(name)
+
+    def fake_run(args: list[str], **kwargs: Any) -> SimpleNamespace:
+        if args[0] == str(npm_script):
+            raise OSError(8, "%1 is not a valid Win32 application", args[0])
+        calls.append(list(args))
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(interface_cli, "_validator_cache_dir", lambda: cache_dir)
+    monkeypatch.setattr(interface_cli.shutil, "which", fake_which)
+    monkeypatch.setattr(interface_cli.subprocess, "run", fake_run)
+
+    interface_cli._ensure_validator_ready()
+
+    assert calls == [[str(npm_cmd), "install", "--silent", "--no-audit", "--no-fund"]]
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        OSError(8, "%1 is not a valid Win32 application"),
+        FileNotFoundError(2, "The system cannot find the file specified"),
+    ],
+)
+def test_ensure_validator_ready_reports_npm_launch_failure_without_traceback(
+    monkeypatch: Any, tmp_path: Path, capsys: Any, error: OSError
+) -> None:
+    """A npm that cannot be launched ends with a clear CLI error (exit 2), not an OSError traceback."""
+    cache_dir = tmp_path / "validator-cache"
+    npm_script = r"C:\Program Files\nodejs\npm"
+
+    def fake_which(name: str) -> str | None:
+        return {"node": r"C:\Program Files\nodejs\node.exe", "npm": npm_script}.get(name)
+
+    def fake_run(args: list[str], **kwargs: Any) -> SimpleNamespace:
+        raise error
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(interface_cli, "_validator_cache_dir", lambda: cache_dir)
+    monkeypatch.setattr(interface_cli.shutil, "which", fake_which)
+    monkeypatch.setattr(interface_cli.subprocess, "run", fake_run)
+
+    with pytest.raises(interface_cli.typer.Exit) as exc_info:
+        interface_cli._ensure_validator_ready()
+
+    assert exc_info.value.exit_code == 2
+    err = capsys.readouterr().err
+    assert "could not launch npm" in err
+    assert npm_script in err
+
+
+def test_run_validator_reports_node_launch_failure_without_traceback(
+    monkeypatch: Any, tmp_path: Path, capsys: Any
+) -> None:
+    """A node binary that cannot be launched ends with a clear CLI error (exit 2), not an OSError traceback."""
+    cache_dir = tmp_path / "validator-cache"
+    interface_cli._ensure_validator_assets(cache_dir)
+    (cache_dir / "node_modules" / "sucrase").mkdir(parents=True)
+    screen = tmp_path / "Screen.jsx"
+    screen.write_text("({ default: function Screen() { return null; } })\n", encoding="utf-8")
+    node_exe = r"C:\Program Files\nodejs\node.exe"
+
+    def fake_run(args: list[str], **kwargs: Any) -> SimpleNamespace:
+        raise OSError(8, "%1 is not a valid Win32 application", args[0])
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(interface_cli, "_validator_cache_dir", lambda: cache_dir)
+    monkeypatch.setattr(interface_cli.shutil, "which", lambda name: {"node": node_exe}.get(name))
+    monkeypatch.setattr(interface_cli.subprocess, "run", fake_run)
+
+    with pytest.raises(interface_cli.typer.Exit) as exc_info:
+        interface_cli._run_validator(screen)
+
+    assert exc_info.value.exit_code == 2
+    err = capsys.readouterr().err
+    assert "could not launch validator" in err
+    assert node_exe in err
+
+
 def test_run_validator_and_scenarios_invoke_resolved_node_path_with_utf8(monkeypatch: Any, tmp_path: Path) -> None:
     """FIT-3940: Validator and scenario runner pass resolved node path and UTF-8 decoding."""
     cache_dir = tmp_path / "validator-cache"

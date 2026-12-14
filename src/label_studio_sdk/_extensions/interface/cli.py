@@ -375,6 +375,19 @@ def _resolve_executable(name: str) -> str | None:
     return resolved
 
 
+def _run_tool(args: list[str], *, label: str, **kwargs: Any) -> subprocess.CompletedProcess[str]:
+    """``subprocess.run`` that turns a launch failure into a CLI error instead of an OSError traceback.
+
+    On Windows a command can resolve to a file ``CreateProcess`` cannot start (for example the
+    extensionless POSIX ``npm`` script in the Node.js folder: ``WinError 193``).
+    """
+    try:
+        return subprocess.run(args, **kwargs)
+    except OSError as exc:
+        typer.echo(f"error: could not launch {label} ({args[0]}): {exc}", err=True)
+        raise typer.Exit(code=2) from None
+
+
 def _ensure_validator_ready(*, require_scenario: bool = False) -> Path:
     node_bin = _resolve_executable("node")
     if node_bin is None:
@@ -394,7 +407,7 @@ def _ensure_validator_ready(*, require_scenario: bool = False) -> Path:
             typer.echo("error: `npm` is required to install validator dependencies.", err=True)
             raise typer.Exit(code=2)
         typer.echo(f"installing interface validator deps (one-time): {', '.join(missing)}", err=True)
-        result = subprocess.run(
+        result = _run_tool(
             [npm_bin, "install", "--silent", "--no-audit", "--no-fund"],
             cwd=cache_dir,
             capture_output=True,
@@ -402,13 +415,14 @@ def _ensure_validator_ready(*, require_scenario: bool = False) -> Path:
             encoding="utf-8",
             errors="replace",
             timeout=300,
+            label="npm",
         )
         if result.returncode != 0:
             detail = "\n".join(part.strip() for part in (result.stderr, result.stdout) if part and part.strip())
             typer.echo(f"npm install failed:\n{detail}", err=True)
             raise typer.Exit(code=2)
     if require_scenario:
-        probe = subprocess.run(
+        probe = _run_tool(
             [
                 node_bin,
                 "--input-type=module",
@@ -421,6 +435,7 @@ def _ensure_validator_ready(*, require_scenario: bool = False) -> Path:
             encoding="utf-8",
             errors="replace",
             timeout=30,
+            label="node",
         )
         if probe.returncode != 0:
             npx = _resolve_executable("npx")
@@ -428,7 +443,7 @@ def _ensure_validator_ready(*, require_scenario: bool = False) -> Path:
                 typer.echo("error: `npx` is required to install Playwright Chromium.", err=True)
                 raise typer.Exit(code=2)
             typer.echo("installing Playwright Chromium for scenario validation (one-time)...", err=True)
-            pw_install = subprocess.run(
+            pw_install = _run_tool(
                 [npx, "playwright", "install", "chromium"],
                 cwd=cache_dir,
                 capture_output=True,
@@ -436,6 +451,7 @@ def _ensure_validator_ready(*, require_scenario: bool = False) -> Path:
                 encoding="utf-8",
                 errors="replace",
                 timeout=300,
+                label="npx",
             )
             if pw_install.returncode != 0:
                 detail = "\n".join(
@@ -458,8 +474,9 @@ def _run_node_json(
         env = dict(os.environ)
         env.update(extra_env)
     try:
-        result = subprocess.run(
+        result = _run_tool(
             args,
+            label=timeout_label,
             capture_output=True,
             text=True,
             encoding="utf-8",
