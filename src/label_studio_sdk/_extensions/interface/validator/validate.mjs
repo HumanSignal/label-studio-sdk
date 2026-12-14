@@ -1026,6 +1026,9 @@ function canonicalizeAnnotationResults(results) {
     .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
 }
 
+// Matches by from_name and compares type and value. to_name belongs to the screen (it may write its own target name
+// per field, while mock results carry a guessed one), so it is not compared here; the reload check still requires it to
+// stay the same across save and reload. Same rule as the Interfaces editor (interface-utils.ts) and the Preview sandbox.
 function expectedIsSubsetOfActual(expected, actual) {
   const actualByFromName = new Map();
   for (const item of actual) {
@@ -1035,7 +1038,6 @@ function expectedIsSubsetOfActual(expected, actual) {
     const act = actualByFromName.get(exp.from_name);
     if (!act) return false;
     if (exp.type !== act.type) return false;
-    if (exp.to_name !== act.to_name) return false;
     const expValue = exp.value;
     const actValue = act.value;
     if (expValue && typeof expValue === "object" && !Array.isArray(expValue)) {
@@ -1396,7 +1398,7 @@ function validateOutputSchemaConsistency(mod, source, observed = {}) {
     if (!expectedIsSubsetOfActual(expected, actual)) {
       return {
         ok: false,
-        error: `Annotation round-trip validation failed: parseResults handled Prompter-style results, but getResults did not serialize the same from_name/to_name/type/value fields back.`,
+        error: `Annotation round-trip validation failed: parseResults handled Prompter-style results, but getResults did not serialize the same from_name/type/value fields back.`,
       };
     }
     try {

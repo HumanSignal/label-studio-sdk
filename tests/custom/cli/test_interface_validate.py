@@ -199,6 +199,89 @@ function parseResults(results = []) {
     assert any("round-trip" in err["message"].lower() for err in report["errors"])
 
 
+_OWN_TO_NAME_SCREEN = """
+const TO_NAME_BY_FIELD = { score_adult: "adult", score_arms: "arms", notes: "rating", verdict: "rating" };
+
+function OwnToNameScreen() {
+  return <div />;
+}
+
+function getResults(regions = []) {
+  return (regions || []).map((r) => ({
+    id: r.id,
+    from_name: r.fromName,
+    to_name: __TO_NAME__,
+    type: r.type,
+    value: r.value,
+  }));
+}
+
+function parseResults(results = []) {
+  return {
+    regions: (results || []).map((r, i) => ({
+      id: r.id || "r-" + i,
+      type: r.type,
+      fromName: r.from_name,
+      toName: r.to_name,
+      value: r.value,
+      labels: [],
+      colors: [],
+      score: null,
+      hidden: false,
+      locked: false,
+      selected: false,
+      parentId: null,
+      text: "",
+    })),
+    relations: [],
+  };
+}
+
+({
+  default: OwnToNameScreen,
+  paramsSchema: { type: "object", properties: {} },
+  outputSchema: {
+    type: "object",
+    properties: {
+      score_adult: { type: "number" },
+      score_arms: { type: "number" },
+      notes: { type: "string" },
+      verdict: { type: "string", enum: ["safe", "unsafe"] },
+    },
+  },
+  getResults,
+  parseResults,
+})
+"""
+
+
+def test_validate_accepts_screen_that_writes_its_own_stable_to_name(tmp_path: Path) -> None:
+    """to_name belongs to the screen: the round trip must not require the name it guessed for mock results."""
+    _require_node_and_npm()
+    screen = tmp_path / "Screen.jsx"
+    screen.write_text(_OWN_TO_NAME_SCREEN.replace("__TO_NAME__", "TO_NAME_BY_FIELD[r.fromName]"), encoding="utf-8")
+
+    result = runner.invoke(interface_cli.app, ["validate", "--json", str(screen)])
+    assert result.exit_code == 0, result.output
+    report = _loads_cli_json(result)
+    assert report["ok"] is True
+    assert report["errors"] == []
+
+
+def test_validate_rejects_screen_whose_to_name_changes_on_reload(tmp_path: Path) -> None:
+    _require_node_and_npm()
+    screen = tmp_path / "Screen.jsx"
+    screen.write_text(
+        _OWN_TO_NAME_SCREEN.replace("__TO_NAME__", 'r.toName === "first" ? "second" : "first"'), encoding="utf-8"
+    )
+
+    result = runner.invoke(interface_cli.app, ["validate", "--json", str(screen)])
+    assert result.exit_code == 1
+    report = _loads_cli_json(result)
+    assert report["ok"] is False
+    assert any("do not remain stable" in err["message"] for err in report["errors"]), report["errors"]
+
+
 def test_validate_rejects_double_wrapped_and_incomplete_sibling_task_json(tmp_path: Path) -> None:
     _require_node_and_npm()
     screen = tmp_path / "Screen.jsx"
