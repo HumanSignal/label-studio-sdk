@@ -571,14 +571,14 @@ markers = {main = "platform_system == \"Windows\"", dev = "sys_platform == \"win
 
 [[package]]
 name = "datamodel-code-generator"
-version = "0.111.0"
+version = "0.112.0"
 description = "Datamodel Code Generator"
 optional = false
 python-versions = ">=3.11"
 groups = ["main"]
 files = [
-    {file = "datamodel_code_generator-0.111.0-py3-none-any.whl", hash = "sha256:657a7670805d60ef8c0bc1cf3cce7a8634ef017c6e59398283e1ef685e63ed3b"},
-    {file = "datamodel_code_generator-0.111.0.tar.gz", hash = "sha256:8c9f65b72fadd1fa5485bb4ef566be9649958ab5fe4b453ad330be34ec1d1e1a"},
+    {file = "datamodel_code_generator-0.112.0-py3-none-any.whl", hash = "sha256:a2871d3c2bfa90a37a1bfe75c8dc1376524ad4540e3f0b66979fbe6ae3bb44fc"},
+    {file = "datamodel_code_generator-0.112.0.tar.gz", hash = "sha256:f4811328f5d4de970bbbe40729252c6094648e76692faa86ed21ebc162c0ce42"},
 ]
 
 [package.dependencies]
@@ -2178,15 +2178,15 @@ xmp = ["defusedxml"]
 
 [[package]]
 name = "platformdirs"
-version = "4.14.10"
+version = "4.15.0"
 description = "A small Python package for determining appropriate platform-specific dirs, e.g. a `user data dir`."
 optional = false
 python-versions = ">=3.11"
 groups = ["main"]
 markers = "sys_platform != \"emscripten\""
 files = [
-    {file = "platformdirs-4.14.10-py3-none-any.whl", hash = "sha256:07e98f10d92bf06a67da3ed7c0ddaf972b44d2325294e42e63bf7ac56eb98207"},
-    {file = "platformdirs-4.14.10.tar.gz", hash = "sha256:4c3da89ceb5c706064290a7c1e38bda618f8efeeecb10b738312a35ed6d9e2f0"},
+    {file = "platformdirs-4.15.0-py3-none-any.whl", hash = "sha256:163c3011ee2daaa9d328c98cbab692058fc4e2e1a87493ce6297cb799624cfd7"},
+    {file = "platformdirs-4.15.0.tar.gz", hash = "sha256:9eec30ef2018b9ce6c5644a64c9d87b3dbc2329dd759747bc61e5683238971c4"},
 ]
 
 [[package]]

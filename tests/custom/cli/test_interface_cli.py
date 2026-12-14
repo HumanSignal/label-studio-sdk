@@ -1463,6 +1463,34 @@ function ImageScreen({ task }) {
     assert posts[0][1]["data_sample"] == {}
 
 
+def test_sync_keeps_local_media_references_instead_of_embedding_base64(monkeypatch: Any, tmp_path: Path) -> None:
+    """Saved sample data keeps task.json values as written: local files are not inlined as base64 data URIs."""
+    file = tmp_path / "Screen.jsx"
+    file.write_text("({ default: function Screen() { return null; } })\n", encoding="utf-8")
+    (tmp_path / "sample.svg").write_bytes(b"<svg xmlns='http://www.w3.org/2000/svg'/>")
+    sample = {
+        "image": "sample.svg",
+        "remote": "https://example.com/a.png",
+        "inline": "data:image/png;base64,AAAA",
+        "text": "hello",
+    }
+    (tmp_path / "task.json").write_text(json.dumps(sample), encoding="utf-8")
+    _reset_fake_http()
+    monkeypatch.setattr(interface_cli, "_run_validator", lambda _file: _validator_report())
+    monkeypatch.setattr(interface_cli.httpx, "Client", FakeHttpClient)
+
+    result = runner.invoke(
+        interface_cli.app, ["sync", str(file), "--title", "Keypoints", "--token", "t", "--lse-url", "http://ls"]
+    )
+
+    assert result.exit_code == 0, result.output
+    payload = FakeHttpClient.instances[-1].calls[0][2]
+    assert payload["data_sample"] == sample
+    assert "embedded local file" not in result.output
+    assert "'image'" in result.output and "sample.svg" in result.output
+    assert "http://ls/static/interface-agent-assets/" in result.output
+
+
 def test_sync_uploads_task_json_when_only_the_sample_changed(monkeypatch: Any, tmp_path: Path) -> None:
     """FIT-3894: editing only task.json must reach the interface's data_sample, which the Preview tab renders."""
     file = tmp_path / "Screen.jsx"

@@ -295,15 +295,33 @@ def _task_hash(task: dict[str, Any] | None) -> str | None:
     return hashlib.sha256(json.dumps(task, sort_keys=True).encode("utf-8")).hexdigest()
 
 
-def _load_task(task_path: Path | None, base_url: str | None = None) -> dict[str, Any] | None:
+def _warn_local_media_in_synced_task(task: dict[str, Any], base_url: str | None = None) -> None:
+    base = (base_url or "").rstrip("/")
+    for key, value in task.items():
+        if isinstance(value, str) and _looks_like_unresolved_local_media(value):
+            typer.echo(
+                f"warning: task field {key!r} references local media {value!r}. Sample data saved to Label Studio "
+                f"keeps the value as written, so it will not load there. Use an absolute URL such as "
+                f"{base or 'https://<label-studio-host>'}/static/interface-agent-assets/... instead.",
+                err=True,
+            )
+
+
+def _load_task(
+    task_path: Path | None, base_url: str | None = None, *, embed_local_files: bool = True
+) -> dict[str, Any] | None:
+    """Load task.json. Local preview inlines local media as data URIs; synced sample data keeps values as written."""
     task = _load_json_file(task_path, label="task file")
     if task is not None and not isinstance(task, dict):
         typer.echo("error: --task must decode to a JSON object", err=True)
         raise typer.Exit(code=2)
     if task is not None:
         task = _collapse_label_studio_url_slashes(task, base_url)
-        task = _resolve_local_paths(task, _task_base_dirs(task_path))
-        _warn_unresolved_local_media_in_task(task, base_url)
+        if embed_local_files:
+            task = _resolve_local_paths(task, _task_base_dirs(task_path))
+            _warn_unresolved_local_media_in_task(task, base_url)
+        else:
+            _warn_local_media_in_synced_task(task, base_url)
     return task
 
 
@@ -1060,7 +1078,7 @@ def _sync_interface(
 
     chosen_title = title or (sidecar_entry or {}).get("title") or _default_title(file)
     task_file = _resolve_bundle_file(file.parent, None, TASK_FILE_CANDIDATES)
-    task_data = _load_task(task_file, base)
+    task_data = _load_task(task_file, base, embed_local_files=False)
     task_hash = _task_hash(task_data)
     action = "create" if target_id is None else "update"
     if (
