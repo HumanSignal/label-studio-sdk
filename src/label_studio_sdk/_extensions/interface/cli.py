@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from importlib import resources
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 import appdirs
 import httpx
@@ -167,15 +168,52 @@ def _looks_like_unresolved_local_media(value: str) -> bool:
     return any(lower.endswith(suffix) for suffix in _LOCAL_MEDIA_SUFFIXES)
 
 
-def _warn_unresolved_local_media_in_task(task: dict[str, Any]) -> None:
+def _warn_unresolved_local_media_in_task(task: dict[str, Any], base_url: str | None = None) -> None:
+    base = (base_url or "").rstrip("/")
     for key, value in task.items():
         if isinstance(value, str) and _looks_like_unresolved_local_media(value):
+            if base and value.startswith("/static/"):
+                suggestion = f"{base}/{value.lstrip('/')}"
+            else:
+                suggestion = f"{base or 'https://<label-studio-host>'}/static/interface-agent-assets/..."
             typer.echo(
                 f"warning: task field {key!r} references local media {value!r} but the file was not found "
                 f"next to task.json or the interface bundle. Copy the file into the bundle folder or use an "
-                f"https:// /static/interface-agent-assets/... URL so preview can load it.",
+                f"absolute URL such as {suggestion} so preview can load it.",
                 err=True,
             )
+
+
+def _collapse_label_studio_url_slashes(data: Any, base_url: str | None) -> Any:
+    """Collapse `//` path prefixes in task URLs on the Label Studio origin.
+
+    A task URL built as `<LABEL_STUDIO_URL>/static/...` from a base with a trailing slash requests
+    `//static/...`, which Label Studio rejects with 403. Other hosts are left as is, so signed
+    storage URLs keep their exact path.
+    """
+    if not base_url:
+        return data
+    base = urlsplit(base_url)
+    if base.scheme not in ("http", "https") or not base.netloc:
+        return data
+    origin = (base.scheme.lower(), base.netloc.lower())
+
+    def visit(value: Any) -> Any:
+        if isinstance(value, dict):
+            return {k: visit(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [visit(v) for v in value]
+        if not isinstance(value, str) or "//" not in value:
+            return value
+        try:
+            parts = urlsplit(value)
+        except ValueError:
+            return value
+        if (parts.scheme.lower(), parts.netloc.lower()) != origin or not parts.path.startswith("//"):
+            return value
+        return urlunsplit(parts._replace(path="/" + parts.path.lstrip("/")))
+
+    return visit(data)
 
 
 def _resolve_local_paths(data: Any, base_dirs: list[Path]) -> Any:
@@ -257,14 +295,15 @@ def _task_hash(task: dict[str, Any] | None) -> str | None:
     return hashlib.sha256(json.dumps(task, sort_keys=True).encode("utf-8")).hexdigest()
 
 
-def _load_task(task_path: Path | None) -> dict[str, Any] | None:
+def _load_task(task_path: Path | None, base_url: str | None = None) -> dict[str, Any] | None:
     task = _load_json_file(task_path, label="task file")
     if task is not None and not isinstance(task, dict):
         typer.echo("error: --task must decode to a JSON object", err=True)
         raise typer.Exit(code=2)
     if task is not None:
+        task = _collapse_label_studio_url_slashes(task, base_url)
         task = _resolve_local_paths(task, _task_base_dirs(task_path))
-        _warn_unresolved_local_media_in_task(task)
+        _warn_unresolved_local_media_in_task(task, base_url)
     return task
 
 
@@ -1021,7 +1060,7 @@ def _sync_interface(
 
     chosen_title = title or (sidecar_entry or {}).get("title") or _default_title(file)
     task_file = _resolve_bundle_file(file.parent, None, TASK_FILE_CANDIDATES)
-    task_data = _load_task(task_file)
+    task_data = _load_task(task_file, base)
     task_hash = _task_hash(task_data)
     action = "create" if target_id is None else "update"
     if (
@@ -1266,10 +1305,10 @@ def preview(
 
     source_path = file
     task = _resolve_bundle_file(source_path, task, TASK_FILE_CANDIDATES)
-    task_data = _load_task(task)
+    base = _resolve_base_url(ctx, lse_url)
+    task_data = _load_task(task, base)
     file = _resolve_interface_file(source_path).resolve()
     task = task.resolve() if task is not None else None
-    base = _resolve_base_url(ctx, lse_url)
     interface_id = _sidecar_interface_id_for_origin(file, base)
     workspace_id = _sidecar_workspace_for_origin(file, base)
     cache = PreviewAssetCache(base)
@@ -1357,7 +1396,7 @@ def preview(
                     if source_hash == last_pushed_hash and not task_changed:
                         continue
                     if task_changed and task is not None:
-                        current_task_data = _load_task(task)
+                        current_task_data = _load_task(task, base)
                         task_media_refs = _task_local_file_refs(task)
                     # Sidecar may be written by sync/Save after preview started; refresh each publish.
                     interface_id = _sidecar_interface_id_for_origin(file, base)

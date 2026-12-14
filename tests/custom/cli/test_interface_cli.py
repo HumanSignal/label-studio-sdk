@@ -853,6 +853,57 @@ def test_preview_warns_when_task_references_missing_local_media(monkeypatch: Any
     assert "warning: task field 'image' references local media 'posum.jpg'" in result.output
 
 
+def test_preview_collapses_double_slash_in_label_studio_media_urls(monkeypatch: Any, tmp_path: Path) -> None:
+    # A task URL built as `$LABEL_STUDIO_URL/static/...` with a trailing-slash base requests `//static/...`,
+    # which Label Studio answers with 403 AccessDenied.
+    file = tmp_path / "Screen.jsx"
+    file.write_text("({ default: function Screen() { return null; } })", encoding="utf-8")
+    task = tmp_path / "task.json"
+    task.write_text(
+        json.dumps(
+            {
+                "video": "https://ls.example//static/interface-agent-assets/nps-grand-canyon-hopi-point.mp4",
+                "frames": ["HTTPS://LS.EXAMPLE///static/samples/a.jpg?x=1"],
+                "external": "https://cdn.example//bucket/clip.mp4",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    _reset_fake_http()
+    _mock_preview_runtime(monkeypatch)
+    monkeypatch.setitem(
+        sys.modules,
+        "watchfiles",
+        SimpleNamespace(watch=lambda *paths, **kwargs: (_ for _ in ()).throw(KeyboardInterrupt)),
+    )
+
+    result = runner.invoke(
+        interface_cli.app, ["preview", str(tmp_path), "--lse-url", "https://ls.example/", "--no-open"]
+    )
+
+    assert result.exit_code == 0, result.output
+    published = FakePreviewServer.instances[-1].updates[0]
+    assert published["lse_url"] == "https://ls.example"
+    assert published["task"] == {
+        "video": "https://ls.example/static/interface-agent-assets/nps-grand-canyon-hopi-point.mp4",
+        "frames": ["https://LS.EXAMPLE/static/samples/a.jpg?x=1"],
+        # Other hosts are left alone: their paths (and any URL signatures) are not ours to rewrite.
+        "external": "https://cdn.example//bucket/clip.mp4",
+    }
+
+
+def test_load_task_warning_joins_root_relative_static_path_with_base_url(tmp_path: Path, capsys: Any) -> None:
+    task_path = tmp_path / "task.json"
+    task_path.write_text('{"video": "/static/interface-agent-assets/clip.mp4"}', encoding="utf-8")
+
+    interface_cli._load_task(task_path, base_url="https://ls.example/")
+
+    err = capsys.readouterr().err
+    assert "https://ls.example/static/interface-agent-assets/clip.mp4" in err
+    assert "//static" not in err
+
+
 def test_preview_watches_and_discovers_task_file_later(monkeypatch: Any, tmp_path: Path) -> None:
     file = tmp_path / "Screen.jsx"
     file.write_text("({ default: function Screen() { return null; } })", encoding="utf-8")
