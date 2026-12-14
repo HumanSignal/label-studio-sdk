@@ -504,3 +504,176 @@ def test_validate_flags_choices_when_from_name_and_type_are_constants(tmp_path: 
     report = _loads_cli_json(result)
     assert result.exit_code == 1, report
     assert any('has type "choices" but expected "labels"' in err["message"] for err in report["errors"]), report
+
+
+OPTIONAL_SLOTS_SCREEN = """
+function MediaReviewScreen({ task, params }) {
+  const text = getField(task.data, params?.textField || "text") || "";
+  const videos = ["videoUrl0Field", "videoUrl1Field", "videoUrl2Field", "videoUrl3Field"]
+    .map((key, idx) => getField(task.data, params?.[key] || `video_url_${idx}`))
+    .filter(Boolean);
+  return <div>{text} ({videos.length})</div>;
+}
+
+({
+  default: MediaReviewScreen,
+  paramsSchema: {
+    type: "object",
+    properties: {
+      textField: { type: "dataField", default: "text" },
+      videoUrl0Field: { type: "dataField", default: "video_url_0" },
+      videoUrl1Field: { type: "dataField", default: "video_url_1" },
+      videoUrl2Field: { type: "dataField", default: "video_url_2" },
+      videoUrl3Field: { type: "dataField", default: "video_url_3" },
+    },
+  },
+  inputSchema: {
+    type: "object",
+    properties: {
+      textField: { type: "dataField", dataType: "string", default: "text" },
+      videoUrl0Field: { type: "dataField", dataType: "string", default: "video_url_0", optional: true },
+      videoUrl1Field: { type: "dataField", dataType: "string", default: "video_url_1", optional: true },
+      videoUrl2Field: { type: "dataField", dataType: "string", default: "video_url_2", optional: true },
+      videoUrl3Field: { type: "dataField", dataType: "string", default: "video_url_3", optional: true },
+    },
+  },
+  outputSchema: {
+    type: "object",
+    properties: {
+      verdict: { type: "string", enum: ["Safe", "Unsafe"] },
+    },
+  },
+  getResults: (regions = []) =>
+    (regions || []).map((r) => ({
+      id: r.id,
+      from_name: "verdict",
+      to_name: "text",
+      type: "choices",
+      value: { choices: r.labels || [] },
+    })),
+  parseResults: (results = []) => ({
+    regions: (results || []).map((r, i) => ({
+      id: r.id || `r-${i}`,
+      type: "choices",
+      labels: r.value?.choices || [],
+    })),
+    relations: [],
+  }),
+})
+"""
+
+
+def test_validate_honors_input_schema_optional_datafields_without_repeating_on_params_schema(tmp_path: Path) -> None:
+    """FIT-3951: inputSchema is the single source of truth for optional: true on dataFields.
+    A screen with optional numbered slots marked only in inputSchema accepts tasks with partial/zero slots,
+    still requires primary content, and still type-checks present optional slots."""
+    _require_node_and_npm()
+    screen = tmp_path / "Screen.jsx"
+    screen.write_text(OPTIONAL_SLOTS_SCREEN, encoding="utf-8")
+    task_file = tmp_path / "task.json"
+
+    # Zero optional slots filled -> passes.
+    task_file.write_text(json.dumps({"text": "Post body"}), encoding="utf-8")
+    res_zero = runner.invoke(interface_cli.app, ["validate", "--json", str(screen)])
+    assert res_zero.exit_code == 0, res_zero.output
+    assert _loads_cli_json(res_zero)["ok"] is True
+
+    # Partial slots filled (video_url_0 only, slots 1-3 omitted) -> passes.
+    task_file.write_text(
+        json.dumps({"text": "Post body", "video_url_0": "/static/interface-agent-assets/clip.mp4"}),
+        encoding="utf-8",
+    )
+    res_partial = runner.invoke(interface_cli.app, ["validate", "--json", str(screen)])
+    assert res_partial.exit_code == 0, res_partial.output
+    assert _loads_cli_json(res_partial)["ok"] is True
+
+    # Missing required primary field -> fails.
+    task_file.write_text(
+        json.dumps({"video_url_0": "/static/interface-agent-assets/clip.mp4"}),
+        encoding="utf-8",
+    )
+    res_missing = runner.invoke(interface_cli.app, ["validate", "--json", str(screen)])
+    assert res_missing.exit_code == 1
+    missing_report = _loads_cli_json(res_missing)
+    assert any(
+        "missing required task paths" in err["message"].lower() and "text" in err["message"]
+        for err in missing_report["errors"]
+    ), missing_report
+
+    # Present optional slot with wrong dataType -> fails (matches backend import validation).
+    task_file.write_text(json.dumps({"text": "Post body", "video_url_1": 12345}), encoding="utf-8")
+    res_bad_type = runner.invoke(interface_cli.app, ["validate", "--json", str(screen)])
+    assert res_bad_type.exit_code == 1
+    bad_type_report = _loads_cli_json(res_bad_type)
+    assert any("video_url_1" in err["message"] for err in bad_type_report["errors"]), bad_type_report
+
+
+def test_validate_rejects_required_false_and_params_only_optional_datafields(tmp_path: Path) -> None:
+    """FIT-3951: required: false is ignored by backend import validation, and paramsSchema-only
+    optional: true is invisible to import validation. Both must fail SDK validation."""
+    _require_node_and_npm()
+
+    # Case 1: required: false on inputSchema dataField.
+    req_false_screen = tmp_path / "req_false" / "Screen.jsx"
+    req_false_screen.parent.mkdir()
+    req_false_screen.write_text(
+        OPTIONAL_SLOTS_SCREEN.replace(
+            'videoUrl0Field: { type: "dataField", dataType: "string", default: "video_url_0", optional: true },',
+            'videoUrl0Field: { type: "dataField", dataType: "string", default: "video_url_0", required: false },',
+        ),
+        encoding="utf-8",
+    )
+    (req_false_screen.parent / "task.json").write_text(json.dumps({"text": "Post body"}), encoding="utf-8")
+    res_req_false = runner.invoke(interface_cli.app, ["validate", "--json", str(req_false_screen)])
+    assert res_req_false.exit_code == 1
+    req_false_report = _loads_cli_json(res_req_false)
+    assert any(
+        "required: false" in err["message"] and "optional: true" in err["message"] for err in req_false_report["errors"]
+    ), req_false_report
+    assert any(
+        "missing required task paths" in err["message"].lower() and "video_url_0" in err["message"]
+        for err in req_false_report["errors"]
+    ), req_false_report
+
+    # Case 2: optional: true on paramsSchema only, omitted on inputSchema.
+    params_only_screen = tmp_path / "params_only" / "Screen.jsx"
+    params_only_screen.parent.mkdir()
+    params_only_screen.write_text(
+        OPTIONAL_SLOTS_SCREEN.replace(
+            'videoUrl0Field: { type: "dataField", default: "video_url_0" },',
+            'videoUrl0Field: { type: "dataField", default: "video_url_0", optional: true },',
+        ).replace(
+            'videoUrl0Field: { type: "dataField", dataType: "string", default: "video_url_0", optional: true },',
+            'videoUrl0Field: { type: "dataField", dataType: "string", default: "video_url_0" },',
+        ),
+        encoding="utf-8",
+    )
+    (params_only_screen.parent / "task.json").write_text(json.dumps({"text": "Post body"}), encoding="utf-8")
+    res_params_only = runner.invoke(interface_cli.app, ["validate", "--json", str(params_only_screen)])
+    assert res_params_only.exit_code == 1
+    params_only_report = _loads_cli_json(res_params_only)
+    assert any(
+        "paramsSchema.videoUrl0Field" in err["message"] and "inputSchema.videoUrl0Field" in err["message"]
+        for err in params_only_report["errors"]
+    ), params_only_report
+    assert any(
+        "missing required task paths" in err["message"].lower() and "video_url_0" in err["message"]
+        for err in params_only_report["errors"]
+    ), params_only_report
+
+
+def test_validate_document_ocr_system_template_accepts_pdf_only_sample(tmp_path: Path) -> None:
+    """FIT-3951: shipped templates mark optional: true in inputSchema only (e.g. document-ocr pagesField).
+    SDK validate must pass with its own sample.json that omits optional pages."""
+    _require_node_and_npm()
+    tmpl_dir = _find_monorepo_path(
+        "services/lse/label_studio_enterprise/lse_interfaces/system_template_catalog/document-ocr"
+    )
+    if tmpl_dir is None:
+        pytest.skip("document-ocr system template not present in sparse/SDK-only checkout")
+    shutil.copy(tmpl_dir / "Screen.jsx", tmp_path / "Screen.jsx")
+    shutil.copy(tmpl_dir / "sample.json", tmp_path / "task.json")
+
+    res = runner.invoke(interface_cli.app, ["validate", "--json", str(tmp_path / "Screen.jsx")])
+    report = _loads_cli_json(res)
+    assert not any(err.get("stage") == "task-data" for err in report["errors"]), report

@@ -318,6 +318,9 @@ function validate(source, options = {}) {
         errors.push({ stage: "schema", message: `\`${key}\` must be a plain object if present` });
       }
     }
+    for (const message of validateDataFieldOptionalContract(mod)) {
+      errors.push({ stage: "schema", message });
+    }
 
     // ── layer 5: missing optional exports (warnings) ────────────────────
     // Mirrors the in-app modal — these are ergonomic warnings, not blocking
@@ -1530,39 +1533,141 @@ function makeStubReact() {
   return factory;
 }
 
-function collectRequiredTaskPaths(mod) {
-  const paths = new Set();
-  for (const schema of [mod.paramsSchema, mod.inputSchema]) {
-    if (!isPlainObject(schema)) continue;
-    const props = isPlainObject(schema.properties) ? schema.properties : {};
-    const requiredSet = new Set(Array.isArray(schema.required) ? schema.required : []);
-    for (const [key, def] of Object.entries(props)) {
-      if (!isPlainObject(def)) continue;
-      if (def.type !== "dataField") continue;
-      if (def.required === false || def.optional === true) continue;
-      if (typeof def.default === "string") {
-        const defaultPath = def.default.trim();
-        if (defaultPath) paths.add(defaultPath);
-      } else if (def.default === undefined && requiredSet.has(key)) {
-        paths.add(key);
-      }
+function extractDataFieldPaths(raw) {
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    return trimmed ? [trimmed] : [];
+  }
+  if (Array.isArray(raw)) {
+    return raw
+      .filter((item) => typeof item === "string" && item.trim().length > 0)
+      .map((item) => item.trim());
+  }
+  return [];
+}
+
+function validateDataFieldOptionalContract(mod) {
+  const messages = [];
+  const inputProps = isPlainObject(mod.inputSchema?.properties) ? mod.inputSchema.properties : {};
+  const paramsProps = isPlainObject(mod.paramsSchema?.properties) ? mod.paramsSchema.properties : {};
+
+  for (const [key, def] of Object.entries(paramsProps)) {
+    if (!isPlainObject(def)) continue;
+    const isDataField = def.type === "dataField" || /Field$/i.test(key);
+    if (!isDataField) continue;
+    if (def.required === false) {
+      messages.push(
+        `paramsSchema.${key} uses \`required: false\`, which import validation ignores — declare optional dataFields with \`optional: true\` on inputSchema.${key} instead.`,
+      );
     }
-    if (schema === mod.inputSchema) {
-      for (const reqKey of requiredSet) {
-        if (typeof reqKey !== "string" || !reqKey.trim()) continue;
-        const def = props[reqKey];
-        if (isPlainObject(def) && (def.optional === true || def.required === false)) continue;
-        if (isPlainObject(def) && def.type === "dataField") {
-          const defaultPath = typeof def.default === "string" ? def.default.trim() : "";
-          if (defaultPath) paths.add(defaultPath);
-          else if (def.default === undefined) paths.add(reqKey.trim());
-        } else {
-          paths.add(reqKey.trim());
-        }
+    const inputDef = inputProps[key];
+    if (def.optional === true && isPlainObject(inputDef) && inputDef.type === "dataField" && inputDef.optional !== true) {
+      messages.push(
+        `paramsSchema.${key} sets \`optional: true\`, but inputSchema.${key} does not — import validation reads \`optional: true\` from inputSchema only. Set \`optional: true\` on inputSchema.${key}.`,
+      );
+    }
+  }
+
+  for (const [key, def] of Object.entries(inputProps)) {
+    if (!isPlainObject(def) || def.type !== "dataField") continue;
+    if (def.required === false) {
+      messages.push(
+        `inputSchema.${key} uses \`required: false\`, which import validation ignores — declare optional dataFields with \`optional: true\` instead.`,
+      );
+    }
+  }
+
+  return messages;
+}
+
+function collectDeclaredTaskDataFields(mod) {
+  const fields = [];
+  const seenPaths = new Set();
+  const inputSchema = isPlainObject(mod.inputSchema) ? mod.inputSchema : null;
+  const paramsSchema = isPlainObject(mod.paramsSchema) ? mod.paramsSchema : null;
+  const inputProps = inputSchema && isPlainObject(inputSchema.properties) ? inputSchema.properties : {};
+  const inputRequiredSet = new Set(Array.isArray(inputSchema?.required) ? inputSchema.required : []);
+
+  // inputSchema is authoritative for dataField optionality and dataType (mirrors backend import
+  // validation and playground-core listDataFieldMappings). Only `optional: true` marks a field optional.
+  for (const [key, def] of Object.entries(inputProps)) {
+    if (!isPlainObject(def) || def.type !== "dataField") continue;
+    const resolvedPaths = extractDataFieldPaths(def.default);
+    const effectivePaths =
+      resolvedPaths.length > 0 ? resolvedPaths : def.default === undefined && inputRequiredSet.has(key) ? [key] : [];
+    const dataType = typeof def.dataType === "string" ? def.dataType.toLowerCase() : null;
+    for (const taskPath of effectivePaths) {
+      if (seenPaths.has(taskPath)) continue;
+      seenPaths.add(taskPath);
+      fields.push({ taskPath, dataType, optional: def.optional === true });
+    }
+  }
+
+  // Fallback to paramsSchema dataFields only for keys/paths not already declared in inputSchema.
+  if (paramsSchema && isPlainObject(paramsSchema.properties)) {
+    const paramsRequiredSet = new Set(Array.isArray(paramsSchema.required) ? paramsSchema.required : []);
+    for (const [key, def] of Object.entries(paramsSchema.properties)) {
+      if (!isPlainObject(def) || def.type !== "dataField") continue;
+      if (key in inputProps) continue;
+      const resolvedPaths = extractDataFieldPaths(def.default);
+      const effectivePaths =
+        resolvedPaths.length > 0
+          ? resolvedPaths
+          : def.default === undefined && paramsRequiredSet.has(key)
+            ? [key]
+            : [];
+      const dataType = typeof def.dataType === "string" ? def.dataType.toLowerCase() : null;
+      for (const taskPath of effectivePaths) {
+        if (seenPaths.has(taskPath)) continue;
+        seenPaths.add(taskPath);
+        fields.push({ taskPath, dataType, optional: def.optional === true });
       }
     }
   }
+
+  return fields;
+}
+
+function collectRequiredTaskPaths(mod) {
+  const paths = new Set();
+  for (const field of collectDeclaredTaskDataFields(mod)) {
+    if (!field.optional) paths.add(field.taskPath);
+  }
+
+  // Standard JSON Schema (non-dataField) required properties on inputSchema
+  // (mirrors backend _standard_input_schema_subset).
+  const inputSchema = isPlainObject(mod.inputSchema) ? mod.inputSchema : null;
+  if (inputSchema) {
+    const props = isPlainObject(inputSchema.properties) ? inputSchema.properties : {};
+    const requiredSet = new Set(Array.isArray(inputSchema.required) ? inputSchema.required : []);
+    for (const reqKey of requiredSet) {
+      if (typeof reqKey !== "string" || !reqKey.trim()) continue;
+      const def = props[reqKey];
+      if (isPlainObject(def) && def.type === "dataField") continue;
+      paths.add(reqKey.trim());
+    }
+  }
+
   return [...paths];
+}
+
+function isInlineTimeSeriesValue(value) {
+  if (!isPlainObject(value)) return false;
+  const columns = Object.values(value);
+  if (columns.length < 2) return false;
+  if (!columns.every((col) => Array.isArray(col) && col.length >= 2)) return false;
+  const len = columns[0].length;
+  return columns.every((col) => col.length === len && col.every((n) => typeof n === "number" && Number.isFinite(n)));
+}
+
+function taskValueMatchesDeclaredDataType(value, expectedType) {
+  if (!expectedType) return true;
+  if (expectedType === "string") return typeof value === "string" || isInlineTimeSeriesValue(value);
+  if (expectedType === "number" || expectedType === "integer") return typeof value === "number" && Number.isFinite(value);
+  if (expectedType === "array") return Array.isArray(value);
+  if (expectedType === "object") return isPlainObject(value);
+  // Unknown types pass (mirrors backend _check_type).
+  return true;
 }
 
 function validateSiblingTaskJson(mod, jsxPath) {
@@ -1609,11 +1714,25 @@ function validateSiblingTaskJson(mod, jsxPath) {
       error: `task.json is missing required task paths: ${missingPaths.join(", ")}. Put each dataField default path at the top level of task.json.`,
     };
   }
+  const typeErrors = [];
+  for (const field of collectDeclaredTaskDataFields(mod)) {
+    const value = getField(parsed, field.taskPath);
+    if (value === undefined || value === null) continue;
+    if (!taskValueMatchesDeclaredDataType(value, field.dataType)) {
+      typeErrors.push(
+        `Field "${field.taskPath}" has type "${describe(value)}" but expected "${field.dataType}"`,
+      );
+    }
+  }
+  if (typeErrors.length > 0) {
+    return { error: `task.json has invalid field types: ${typeErrors.join("; ")}.` };
+  }
   return null;
 }
 
 function getField(obj, path) {
   if (!obj || typeof obj !== "object" || !path) return undefined;
+  if (Object.prototype.hasOwnProperty.call(obj, path)) return obj[path];
   return path.split(".").reduce((o, k) => (o && typeof o === "object" ? o[k] : undefined), obj);
 }
 
