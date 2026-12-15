@@ -80,6 +80,7 @@ class AnnotationsClient:
         last_action: typing.Optional[AnnotationHistoryActionEnum] = OMIT,
         last_created_by: typing.Optional[int] = OMIT,
         lead_time: typing.Optional[float] = OMIT,
+        locked_answers: typing.Optional[typing.Any] = OMIT,
         parent_annotation: typing.Optional[int] = OMIT,
         parent_prediction: typing.Optional[int] = OMIT,
         project: typing.Optional[int] = OMIT,
@@ -130,6 +131,9 @@ class AnnotationsClient:
 
         lead_time : typing.Optional[float]
             How much time it took to annotate the task
+
+        locked_answers : typing.Optional[typing.Any]
+            For a partial annotation, the answers it was given pre-selected and locked, as result items. Never part of the result. Null when none
 
         parent_annotation : typing.Optional[int]
             Points to the parent annotation from which this annotation was created
@@ -185,6 +189,7 @@ class AnnotationsClient:
             last_action=last_action,
             last_created_by=last_created_by,
             lead_time=lead_time,
+            locked_answers=locked_answers,
             parent_annotation=parent_annotation,
             parent_prediction=parent_prediction,
             project=project,
@@ -270,6 +275,7 @@ class AnnotationsClient:
         last_action: typing.Optional[AnnotationHistoryActionEnum] = OMIT,
         last_created_by: typing.Optional[int] = OMIT,
         lead_time: typing.Optional[float] = OMIT,
+        locked_answers: typing.Optional[typing.Any] = OMIT,
         parent_annotation: typing.Optional[int] = OMIT,
         parent_prediction: typing.Optional[int] = OMIT,
         project: typing.Optional[int] = OMIT,
@@ -320,6 +326,9 @@ class AnnotationsClient:
 
         lead_time : typing.Optional[float]
             How much time it took to annotate the task
+
+        locked_answers : typing.Optional[typing.Any]
+            For a partial annotation, the answers it was given pre-selected and locked, as result items. Never part of the result. Null when none
 
         parent_annotation : typing.Optional[int]
             Points to the parent annotation from which this annotation was created
@@ -373,6 +382,7 @@ class AnnotationsClient:
             last_action=last_action,
             last_created_by=last_created_by,
             lead_time=lead_time,
+            locked_answers=locked_answers,
             parent_annotation=parent_annotation,
             parent_prediction=parent_prediction,
             project=project,
@@ -433,6 +443,7 @@ class AnnotationsClient:
         last_action: typing.Optional[AnnotationHistoryActionEnum] = OMIT,
         last_created_by: typing.Optional[int] = OMIT,
         lead_time: typing.Optional[float] = OMIT,
+        locked_answers: typing.Optional[typing.Any] = OMIT,
         parent_annotation: typing.Optional[int] = OMIT,
         parent_prediction: typing.Optional[int] = OMIT,
         project: typing.Optional[int] = OMIT,
@@ -500,6 +511,9 @@ class AnnotationsClient:
         lead_time : typing.Optional[float]
             How much time it took to annotate the task
 
+        locked_answers : typing.Optional[typing.Any]
+            For a partial annotation, the answers it was given pre-selected and locked, as result items. Never part of the result. Null when none
+
         parent_annotation : typing.Optional[int]
             Points to the parent annotation from which this annotation was created
 
@@ -552,6 +566,7 @@ class AnnotationsClient:
             last_action=last_action,
             last_created_by=last_created_by,
             lead_time=lead_time,
+            locked_answers=locked_answers,
             parent_annotation=parent_annotation,
             parent_prediction=parent_prediction,
             project=project,
@@ -635,6 +650,7 @@ class AsyncAnnotationsClient:
         last_action: typing.Optional[AnnotationHistoryActionEnum] = OMIT,
         last_created_by: typing.Optional[int] = OMIT,
         lead_time: typing.Optional[float] = OMIT,
+        locked_answers: typing.Optional[typing.Any] = OMIT,
         parent_annotation: typing.Optional[int] = OMIT,
         parent_prediction: typing.Optional[int] = OMIT,
         project: typing.Optional[int] = OMIT,
@@ -685,6 +701,9 @@ class AsyncAnnotationsClient:
 
         lead_time : typing.Optional[float]
             How much time it took to annotate the task
+
+        locked_answers : typing.Optional[typing.Any]
+            For a partial annotation, the answers it was given pre-selected and locked, as result items. Never part of the result. Null when none
 
         parent_annotation : typing.Optional[int]
             Points to the parent annotation from which this annotation was created
@@ -748,6 +767,7 @@ class AsyncAnnotationsClient:
             last_action=last_action,
             last_created_by=last_created_by,
             lead_time=lead_time,
+            locked_answers=locked_answers,
             parent_annotation=parent_annotation,
             parent_prediction=parent_prediction,
             project=project,
@@ -849,6 +869,7 @@ class AsyncAnnotationsClient:
         last_action: typing.Optional[AnnotationHistoryActionEnum] = OMIT,
         last_created_by: typing.Optional[int] = OMIT,
         lead_time: typing.Optional[float] = OMIT,
+        locked_answers: typing.Optional[typing.Any] = OMIT,
         parent_annotation: typing.Optional[int] = OMIT,
         parent_prediction: typing.Optional[int] = OMIT,
         project: typing.Optional[int] = OMIT,
@@ -899,6 +920,9 @@ class AsyncAnnotationsClient:
 
         lead_time : typing.Optional[float]
             How much time it took to annotate the task
+
+        locked_answers : typing.Optional[typing.Any]
+            For a partial annotation, the answers it was given pre-selected and locked, as result items. Never part of the result. Null when none
 
         parent_annotation : typing.Optional[int]
             Points to the parent annotation from which this annotation was created
@@ -960,6 +984,7 @@ class AsyncAnnotationsClient:
             last_action=last_action,
             last_created_by=last_created_by,
             lead_time=lead_time,
+            locked_answers=locked_answers,
             parent_annotation=parent_annotation,
             parent_prediction=parent_prediction,
             project=project,
@@ -1028,6 +1053,7 @@ class AsyncAnnotationsClient:
         last_action: typing.Optional[AnnotationHistoryActionEnum] = OMIT,
         last_created_by: typing.Optional[int] = OMIT,
         lead_time: typing.Optional[float] = OMIT,
+        locked_answers: typing.Optional[typing.Any] = OMIT,
         parent_annotation: typing.Optional[int] = OMIT,
         parent_prediction: typing.Optional[int] = OMIT,
         project: typing.Optional[int] = OMIT,
@@ -1095,6 +1121,9 @@ class AsyncAnnotationsClient:
         lead_time : typing.Optional[float]
             How much time it took to annotate the task
 
+        locked_answers : typing.Optional[typing.Any]
+            For a partial annotation, the answers it was given pre-selected and locked, as result items. Never part of the result. Null when none
+
         parent_annotation : typing.Optional[int]
             Points to the parent annotation from which this annotation was created
 
@@ -1155,6 +1184,7 @@ class AsyncAnnotationsClient:
             last_action=last_action,
             last_created_by=last_created_by,
             lead_time=lead_time,
+            locked_answers=locked_answers,
             parent_annotation=parent_annotation,
             parent_prediction=parent_prediction,
             project=project,

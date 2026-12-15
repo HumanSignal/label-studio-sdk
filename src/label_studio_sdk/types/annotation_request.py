@@ -64,6 +64,11 @@ class AnnotationRequest(UncheckedBaseModel):
     How much time it took to annotate the task
     """
 
+    locked_answers: typing.Optional[typing.Any] = pydantic.Field(default=None)
+    """
+    For a partial annotation, the answers it was given pre-selected and locked, as result items. Never part of the result. Null when none
+    """
+
     parent_annotation: typing.Optional[int] = pydantic.Field(default=None)
     """
     Points to the parent annotation from which this annotation was created
