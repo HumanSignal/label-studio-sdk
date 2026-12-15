@@ -3092,14 +3092,14 @@ shellingham = ">=1.3.0"
 
 [[package]]
 name = "types-python-dateutil"
-version = "2.9.0.20261122"
+version = "2.9.0.20261215"
 description = "Typing stubs for python-dateutil"
 optional = false
 python-versions = ">=3.10"
 groups = ["dev"]
 files = [
-    {file = "types_python_dateutil-2.9.0.20261122-py3-none-any.whl", hash = "sha256:c2c257d7ce04f8ede622bb2452223461ee3016872f59d2351522723073e226ff"},
-    {file = "types_python_dateutil-2.9.0.20261122.tar.gz", hash = "sha256:1db0012e9e63028891e36fd8a9f685dc4e8cf89353fbefcf6b1eb55538e9f7ed"},
+    {file = "types_python_dateutil-2.9.0.20261215-py3-none-any.whl", hash = "sha256:4190cf6e9317b8b82afe0c10ecb0d38141ae81eed1cdfd5799841cc9db4dc79a"},
+    {file = "types_python_dateutil-2.9.0.20261215.tar.gz", hash = "sha256:6f067f8751a82fa16a0aceb47db192ee06b941bc01fc0b23a567c78606002026"},
 ]
 
 [[package]]

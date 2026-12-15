@@ -148,7 +148,7 @@ const HELPER_MODULES: Record<string, Namespace[]> = {
   RankerBoard: [rankerLsResults, rankerModel],
   RatingControl: [ratingLsResults],
   TaxonomyTree: [taxonomyLsResults],
-  TextCanvas: [textCanvasLsResults],
+  TextCanvas: [textCanvasLsResults, relationResults],
   TextInput: [textInputLsResults],
   TimeSeriesCanvas: [timeSeriesLsResults, timeSeriesData, relationResults],
   Scene3DCanvas: [scene3DLsResults, scene3DDocument, scene3DHost, { scene3DGeometry }],

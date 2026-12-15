@@ -28,6 +28,76 @@ from label_studio_sdk._extensions.interface.preview.scenario_bundle import _fetc
 
 runner = CliRunner()
 
+# The validator shim mirrors the helper map of the LSE test-support loader (moved here by PLT-2365).
+HOST_INTERFACE_COMPONENTS_TS = (
+    "services/lse/web/apps/labelstudio/src/pages/Interfaces/__tests__/support/host-interface-components.ts"
+)
+INTERFACE_COMPONENTS_SRC = "services/lse/web/libs/interface-components/src/components"
+
+# TextCanvas spans with per-region taxonomy and relations, serialized through TextCanvas's own relation helpers.
+# It references no AnswerForm, so only the TextCanvas namespace can provide toRelationResults (FIT-3995).
+TEXT_CANVAS_TAXONOMY_RELATIONS_SCREEN_JSX = """
+const TO_NAME = "text";
+const LABELS = "label";
+const TAXONOMY = "taxonomy";
+const inputSchema = { type: "object", properties: { text: { type: "string" } } };
+const outputSchema = {
+  type: "object",
+  properties: {
+    label: { type: "array", items: { type: "string", enum: ["Person", "Org"] } },
+    taxonomy: { type: "array", items: { type: "array", items: { type: "string" } } },
+  },
+};
+function TextTaxonomyScreen(props) {
+  const { TextCanvas, TaxonomyTree } = window.InterfaceComponents;
+  return (
+    <div>
+      <TextCanvas text={props.task?.data?.text} regions={props.regions} />
+      <TaxonomyTree options={[]} />
+    </div>
+  );
+}
+const isSpan = (r) => r.type === "labels" && r.to_name === TO_NAME && typeof r.value?.start === "number";
+function parseResults(results) {
+  const IC = window.InterfaceComponents;
+  const all = (results || []).filter((r) => r.type !== "relation");
+  const spans = all.filter(isSpan);
+  const spanIds = new Set(spans.map((r) => r.id));
+  const taxonomyById = new Map(
+    all.filter((r) => r.type === "taxonomy" && spanIds.has(r.id)).map((r) => [r.id, IC.TaxonomyTree.fromTaxonomyResult(r)]),
+  );
+  const regions = spans.map((r) => ({
+    id: r.id,
+    type: "labels",
+    labels: r.value.labels || [],
+    _value: { start: r.value.start, end: r.value.end, text: r.value.text },
+    taxonomy: taxonomyById.get(r.id) || [],
+  }));
+  // Results that are not a span or its taxonomy round-trip unchanged.
+  for (const r of all) {
+    if (!isSpan(r) && !(r.type === "taxonomy" && spanIds.has(r.id))) regions.push({ id: r.id, type: r.type, _raw: r });
+  }
+  return { regions, relations: IC.TextCanvas.fromRelationResults(results || []) };
+}
+function getResults(regions, relations) {
+  const IC = window.InterfaceComponents;
+  const out = [];
+  for (const r of regions || []) {
+    if (r._raw) {
+      out.push(r._raw);
+      continue;
+    }
+    out.push({ id: r.id, from_name: LABELS, to_name: TO_NAME, type: "labels", value: { ...r._value, labels: r.labels || [] }, origin: "manual" });
+    if (r.taxonomy && r.taxonomy.length) {
+      out.push({ id: r.id, from_name: TAXONOMY, to_name: TO_NAME, type: "taxonomy", value: { ...r._value, taxonomy: r.taxonomy }, origin: "manual" });
+    }
+  }
+  return [...out, ...IC.TextCanvas.toRelationResults(relations || [])];
+}
+const paramsSchema = { type: "object", properties: {} };
+({ default: TextTaxonomyScreen, specVersion: 1, inputSchema, outputSchema, paramsSchema, parseResults, getResults })
+"""
+
 
 def _find_monorepo_path(relative: str) -> Path | None:
     """Locate a monorepo path when running inside hs-platform; return None in sparse/SDK-only CI."""
@@ -42,6 +112,17 @@ def _find_monorepo_path(relative: str) -> Path | None:
 def _require_node_and_npm() -> None:
     if shutil.which("node") is None or shutil.which("npm") is None:
         pytest.skip("node and npm are required for interface validator tests")
+
+
+def _skip_outside_monorepo_or_fail(what: str) -> None:
+    """Skip only in the public label-studio-sdk repo; in a monorepo checkout a missing input fails.
+
+    Monorepo CI (sdk_pytest.yaml) sparse-checks-out the shim drift-guard inputs, so a miss there (a moved file or a
+    sparse-checkout gap) must fail instead of passing silently.
+    """
+    if _find_monorepo_path("services/lse/web/apps/local-playground/src") is not None:
+        pytest.fail(f"{what} is missing from a monorepo checkout: add it to the sdk_pytest.yaml sparse-checkout")
+    pytest.skip(f"{what} not present in the SDK-only repo")
 
 
 def _loads_cli_json(result: Any) -> dict[str, Any]:
@@ -895,11 +976,9 @@ class TestValidateInterfaceComponents:
     def test_pure_helper_shim_parity_with_host_interface_components(self) -> None:
         """AC #2: Validator pure-helper shim covers every component entry in host-interface-components.ts."""
         _require_node_and_npm()
-        host_ts = _find_monorepo_path(
-            "services/lse/web/apps/labelstudio/src/pages/Interfaces/host-interface-components.ts"
-        )
+        host_ts = _find_monorepo_path(HOST_INTERFACE_COMPONENTS_TS)
         if host_ts is None:
-            pytest.skip("host-interface-components.ts not present in sparse/SDK-only checkout")
+            _skip_outside_monorepo_or_fail("host-interface-components.ts")
 
         host_source = host_ts.read_text(encoding="utf-8")
         loader_block_match = re.search(
@@ -968,6 +1047,52 @@ console.log(JSON.stringify({{ entries: [...HELPER_ENTRY_NAMES].sort(), fnKeys }}
         }
         missing_helpers = expected_helpers - set(data["fnKeys"])
         assert not missing_helpers, f"Missing expected InterfaceComponents helpers: {sorted(missing_helpers)}"
+
+    def test_validate_text_canvas_screen_using_text_canvas_relation_helpers(self, tmp_path: Path) -> None:
+        """FIT-3995: a TextCanvas Screen with no AnswerForm serializes relations through TextCanvas's helpers."""
+        _require_node_and_npm()
+        screen_file = tmp_path / "Screen.jsx"
+        screen_file.write_text(TEXT_CANVAS_TAXONOMY_RELATIONS_SCREEN_JSX, encoding="utf-8")
+
+        result = runner.invoke(interface_cli.app, ["validate", "--json", str(screen_file)])
+
+        assert result.exit_code == 0, result.output
+        report = _loads_cli_json(result)
+        assert report["ok"] is True
+        assert report["errors"] == []
+
+    def test_pure_helper_shim_exposes_relation_helpers_on_every_canvas_that_exports_them(self) -> None:
+        """Each chunk whose index.ts re-exports the relation helpers has them in the shim when loaded on its own."""
+        _require_node_and_npm()
+        components_dir = _find_monorepo_path(INTERFACE_COMPONENTS_SRC)
+        if components_dir is None:
+            _skip_outside_monorepo_or_fail("interface-components component sources")
+
+        relation_entries = sorted(
+            index_ts.parent.name
+            for index_ts in components_dir.glob("*/index.ts")
+            if re.search(r"\btoRelationResults\b", index_ts.read_text(encoding="utf-8"))
+        )
+        assert "TextCanvas" in relation_entries
+
+        shim_path = interface_cli._ensure_validator_ready() / "interface-components-shim.mjs"
+        probe_js = f"""
+import {{ loadHostInterfaceComponentsSync }} from {json.dumps(shim_path.as_uri())};
+const missing = {{}};
+for (const name of {json.dumps(relation_entries)}) {{
+  const ic = loadHostInterfaceComponentsSync(`window.InterfaceComponents.${{name}}.render`);
+  const lacking = ["toRelationResults", "fromRelationResults"].filter((k) => typeof ic[name][k] !== "function");
+  if (lacking.length) missing[name] = lacking;
+}}
+console.log(JSON.stringify(missing));
+"""
+        proc = subprocess.run(
+            ["node", "--input-type=module", "-e", probe_js],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        assert json.loads(proc.stdout.strip()) == {}
 
 
 class TestScenarioRunnerInterfaceComponents:
