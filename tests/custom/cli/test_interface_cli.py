@@ -1894,3 +1894,296 @@ def test_persist_preview_binding_records_latest_source_version(tmp_path: Path) -
     assert sidecar["http://ls"]["title"] == "Local BBOX"
     assert sidecar["http://ls"]["workspace"] == 3
     assert sidecar["http://ls"]["source_version"] == 1
+
+
+def test_init_respects_interface_skill_components_env_override(monkeypatch: Any, tmp_path: Path) -> None:
+    _reset_fake_http()
+    FakeHttpClient.interface_payload = {
+        "schema_version": 1,
+        "capabilities": {"interfaces_components": True, "collection": False, "scenarios": True},
+    }
+    monkeypatch.setattr(interface_cli.httpx, "Client", FakeHttpClient)
+    for var in (
+        "LABEL_STUDIO_URL",
+        "LS_URL",
+        "LABEL_STUDIO_API_KEY",
+        "INTERFACE_SKILL_INTERFACES_COMPONENTS",
+        "INTERFACE_SKILL_CAPABILITIES_PRESET",
+        "INTERFACE_SKILL_FLAGS_ON",
+        "INTERFACE_SKILL_FLAGS_OFF",
+    ):
+        monkeypatch.delenv(var, raising=False)
+
+    # DevelopLocallyDialog (mode="new") exports INTERFACE_SKILL_INTERFACES_COMPONENTS=false when unchecked.
+    monkeypatch.setenv("INTERFACE_SKILL_INTERFACES_COMPONENTS", "false")
+    opted_out_dir = tmp_path / "opted_out"
+    res_out = runner.invoke(
+        interface_cli.app,
+        ["init", str(opted_out_dir), "--lse-url", "http://ls", "--token", "token"],
+    )
+    assert res_out.exit_code == 0, res_out.output
+    assert "InterfaceComponents" not in (opted_out_dir / "Screen.jsx").read_text(encoding="utf-8")
+    assert 'getByRole("button", { name: "Positive" })' in (opted_out_dir / "scenarios.js").read_text(encoding="utf-8")
+    assert FakeHttpClient.instances == []
+
+    # Preset "off" also disables components even against a Flag-ON host.
+    monkeypatch.delenv("INTERFACE_SKILL_INTERFACES_COMPONENTS", raising=False)
+    monkeypatch.setenv("INTERFACE_SKILL_CAPABILITIES_PRESET", "off")
+    preset_off_dir = tmp_path / "preset_off"
+    res_preset_off = runner.invoke(
+        interface_cli.app,
+        ["init", str(preset_off_dir), "--lse-url", "http://ls", "--token", "token"],
+    )
+    assert res_preset_off.exit_code == 0, res_preset_off.output
+    assert "InterfaceComponents" not in (preset_off_dir / "Screen.jsx").read_text(encoding="utf-8")
+
+    # Explicit INTERFACE_SKILL_INTERFACES_COMPONENTS=true scaffolds components even offline.
+    monkeypatch.delenv("INTERFACE_SKILL_CAPABILITIES_PRESET", raising=False)
+    monkeypatch.setenv("INTERFACE_SKILL_INTERFACES_COMPONENTS", "true")
+    offline_on_dir = tmp_path / "offline_on"
+    res_on = runner.invoke(interface_cli.app, ["init", str(offline_on_dir)])
+    assert res_on.exit_code == 0, res_on.output
+    assert "window.InterfaceComponents.ChoiceGroup" in (offline_on_dir / "Screen.jsx").read_text(encoding="utf-8")
+    assert 'getByRole("radio", { name: "Positive" })' in (offline_on_dir / "scenarios.js").read_text(encoding="utf-8")
+
+    init_help = runner.invoke(interface_cli.app, ["init", "--help"])
+    assert init_help.exit_code == 0
+    assert "INTERFACE_SKILL_INTERFACES_COMPONENTS" in init_help.output
+
+    pull_help = runner.invoke(interface_cli.app, ["pull", "--help"])
+    assert pull_help.exit_code == 0
+    assert "INTERFACE_SKILL_INTERFACES_COMPONENTS" in pull_help.output
+
+
+@pytest.mark.parametrize(
+    ("metadata", "version_usage", "code", "expected"),
+    [
+        # Backfilled / stamped pre-components interface
+        ({"component_usage": {"interface_components": []}}, None, "({ default: () => null })", False),
+        # Explicit opt-out wins over component usage
+        (
+            {"useInterfaceComponents": False, "component_usage": {"interface_components": ["ImageCanvas"]}},
+            None,
+            "({ default: () => window.InterfaceComponents.ImageCanvas })",
+            False,
+        ),
+        # Explicit opt-in wins over empty component usage
+        (
+            {"useInterfaceComponents": True, "component_usage": {"interface_components": []}},
+            None,
+            "({ default: () => null })",
+            True,
+        ),
+        # Stamped components interface
+        (
+            {"component_usage": {"interface_components": ["ImageCanvas"]}},
+            None,
+            "({ default: () => window.InterfaceComponents.ImageCanvas })",
+            True,
+        ),
+        # Selected version usage overrides unstamped top-level metadata
+        (
+            {},
+            {"interface_components": []},
+            "({ default: () => null })",
+            False,
+        ),
+        # Unstamped screen referencing a non-collection component
+        (
+            {},
+            None,
+            "({ default: () => window.InterfaceComponents.ImageCanvas })",
+            True,
+        ),
+        # Unstamped screen mentioning InterfaceComponents only in a comment stays off
+        (
+            {},
+            None,
+            "// Do not use window.InterfaceComponents here\n({ default: () => null })",
+            False,
+        ),
+        # Unstamped screen declaring non-empty requiredComponents stays on; empty list stays off
+        (
+            {},
+            None,
+            '({ default: () => null, requiredComponents: ["AnswerForm"] })',
+            True,
+        ),
+        (
+            {},
+            None,
+            "({ default: () => null, requiredComponents: [] })",
+            False,
+        ),
+    ],
+)
+def test_pull_records_use_interface_components_in_sidecar(
+    monkeypatch: Any,
+    tmp_path: Path,
+    metadata: dict[str, Any],
+    version_usage: dict[str, Any] | None,
+    code: str,
+    expected: bool,
+) -> None:
+    _reset_fake_http()
+    version: dict[str, Any] = {
+        "id": 0,
+        "code": code,
+        "compiled": "compiled",
+        "createdAt": "2026-01-01T00:00:00Z",
+    }
+    if version_usage is not None:
+        version["componentUsage"] = version_usage
+    FakeHttpClient.interface_payload = {
+        **deepcopy(DEFAULT_INTERFACE_PAYLOAD),
+        "code": code,
+        "metadata": metadata,
+        "versions": [version],
+    }
+    monkeypatch.setattr(interface_cli.httpx, "Client", FakeHttpClient)
+
+    result = runner.invoke(
+        interface_cli.app,
+        ["pull", "--id", "12", str(tmp_path), "--token", "token", "--lse-url", "http://ls"],
+    )
+
+    assert result.exit_code == 0, result.output
+    sidecar = json.loads((tmp_path / "Screen.jsx.ls-interface.json").read_text(encoding="utf-8"))
+    assert sidecar["http://ls"]["use_interface_components"] is expected
+    if expected:
+        assert "does not use Interface Components" not in result.output
+    else:
+        assert "does not use Interface Components" in result.output
+        assert "INTERFACE_SKILL_INTERFACES_COMPONENTS=true" in result.output
+
+
+def test_sync_tracks_and_promotes_use_interface_components_on_migration(monkeypatch: Any, tmp_path: Path) -> None:
+    # 1. Updating a backfilled pre-components interface without adopting components keeps useInterfaceComponents=False.
+    file = tmp_path / "Screen.jsx"
+    file.write_text("({ default: function Screen() { return <div>plain</div>; } })\n", encoding="utf-8")
+    _reset_fake_http()
+    FakeHttpClient.interface_payload = {
+        **deepcopy(DEFAULT_INTERFACE_PAYLOAD),
+        "metadata": {"useInterfaceComponents": False, "component_usage": {"interface_components": []}},
+    }
+    monkeypatch.setattr(interface_cli, "_run_validator", lambda _file: _validator_report())
+    monkeypatch.setattr(interface_cli.httpx, "Client", FakeHttpClient)
+
+    res_plain = runner.invoke(
+        interface_cli.app,
+        ["sync", str(file), "--id", "12", "--token", "token", "--lse-url", "http://ls"],
+    )
+    assert res_plain.exit_code == 0, res_plain.output
+    plain_payload = FakeHttpClient.instances[-1].calls[1][2]
+    assert plain_payload is not None
+    assert plain_payload["metadata"]["useInterfaceComponents"] is False
+    sidecar = json.loads((tmp_path / "Screen.jsx.ls-interface.json").read_text(encoding="utf-8"))
+    assert sidecar["http://ls"]["use_interface_components"] is False
+
+    # 2. Adopting window.InterfaceComponents locally promotes metadata.useInterfaceComponents to True even with empty schema metadata.
+    file.write_text(
+        "({ default: function Screen(p) { const IC = window.InterfaceComponents.ImageCanvas; return <IC {...p} />; } })\n",
+        encoding="utf-8",
+    )
+    _reset_fake_http()
+    FakeHttpClient.interface_payload = {
+        **deepcopy(DEFAULT_INTERFACE_PAYLOAD),
+        "metadata": {"useInterfaceComponents": False, "component_usage": {"interface_components": []}},
+    }
+    empty_schema_report = {
+        "ok": True,
+        "compiled": "compiled-body",
+        "metadata": {"inputSchema": {"type": "object"}, "outputSchema": {"type": "object", "properties": {}}},
+        "errors": [],
+        "warnings": [],
+        "exports": ["default"],
+    }
+    monkeypatch.setattr(interface_cli, "_run_validator", lambda _file: empty_schema_report)
+
+    res_migrated = runner.invoke(
+        interface_cli.app,
+        ["sync", str(file), "--id", "12", "--token", "token", "--lse-url", "http://ls"],
+    )
+    assert res_migrated.exit_code == 0, res_migrated.output
+    migrated_payload = FakeHttpClient.instances[-1].calls[1][2]
+    assert migrated_payload is not None
+    assert migrated_payload["metadata"]["useInterfaceComponents"] is True
+    sidecar = json.loads((tmp_path / "Screen.jsx.ls-interface.json").read_text(encoding="utf-8"))
+    assert sidecar["http://ls"]["use_interface_components"] is True
+
+    # 3. Creating a new interface via sync records useInterfaceComponents according to the Screen code.
+    new_dir = tmp_path / "new_plain"
+    new_dir.mkdir()
+    new_file = new_dir / "Screen.jsx"
+    new_file.write_text("({ default: function Screen() { return <div>new plain</div>; } })\n", encoding="utf-8")
+    _reset_fake_http()
+    monkeypatch.setattr(interface_cli, "_run_validator", lambda _file: empty_schema_report)
+    res_new = runner.invoke(
+        interface_cli.app,
+        ["sync", str(new_file), "--title", "Plain Local", "--token", "token", "--lse-url", "http://ls"],
+    )
+    assert res_new.exit_code == 0, res_new.output
+    create_payload = FakeHttpClient.instances[-1].calls[0][2]
+    assert create_payload is not None
+    assert create_payload["metadata"]["useInterfaceComponents"] is False
+    new_sidecar = json.loads((new_dir / "Screen.jsx.ls-interface.json").read_text(encoding="utf-8"))
+    assert new_sidecar["http://ls"]["use_interface_components"] is False
+
+
+def test_sync_task_only_patch_preserves_sidecar_component_preference(monkeypatch: Any, tmp_path: Path) -> None:
+    file = tmp_path / "Screen.jsx"
+    file.write_text("same\n", encoding="utf-8")
+    task = tmp_path / "task.json"
+    task.write_text('{"text": "Updated task"}', encoding="utf-8")
+    (tmp_path / "Screen.jsx.ls-interface.json").write_text(
+        json.dumps(
+            {
+                "http://ls": {
+                    "interface_id": 12,
+                    "title": "Existing",
+                    "source_version": 0,
+                    "use_interface_components": False,
+                    "last_pushed_hash": interface_cli._source_hash("same"),
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    _reset_fake_http()
+    FakeHttpClient.interface_payload = {
+        **deepcopy(DEFAULT_INTERFACE_PAYLOAD),
+        "code": "same",
+        "data_sample": {"text": "Old task"},
+        "metadata": {"useInterfaceComponents": False},
+    }
+    monkeypatch.setattr(interface_cli, "_run_validator", lambda _file: _validator_report())
+    monkeypatch.setattr(interface_cli.httpx, "Client", FakeHttpClient)
+
+    result = runner.invoke(
+        interface_cli.app,
+        ["sync", str(file), "--id", "12", "--token", "token", "--lse-url", "http://ls"],
+    )
+    assert result.exit_code == 0, result.output
+    sidecar = json.loads((tmp_path / "Screen.jsx.ls-interface.json").read_text(encoding="utf-8"))
+    assert sidecar["http://ls"]["use_interface_components"] is False
+
+
+def test_persist_preview_binding_records_use_interface_components(tmp_path: Path) -> None:
+    file = tmp_path / "Screen.jsx"
+    file.write_text("({ default: function Screen() { return null; } })\n", encoding="utf-8")
+
+    interface_cli._persist_preview_binding(
+        file,
+        "http://ls",
+        {
+            "id": 12,
+            "title": "Legacy",
+            "workspace": 3,
+            "code": "({ default: function Screen() { return null; } })",
+            "metadata": {"useInterfaceComponents": False},
+            "versions": [{"id": 0}],
+        },
+    )
+
+    sidecar = json.loads((tmp_path / "Screen.jsx.ls-interface.json").read_text(encoding="utf-8"))
+    assert sidecar["http://ls"]["use_interface_components"] is False

@@ -816,6 +816,12 @@ def _persist_preview_binding(file: Path, base: str, payload: dict[str, Any]) -> 
         latest_version = _latest_version_id([version for version in versions if _is_record(version)])
         if latest_version is not None:
             entry["source_version"] = latest_version
+    if _is_record(payload.get("metadata")) or isinstance(payload.get("code"), str):
+        entry["use_interface_components"] = _saved_component_setting(
+            payload.get("metadata"),
+            None,
+            payload.get("code") if isinstance(payload.get("code"), str) else None,
+        )
     sidecar[base] = entry
     _write_sidecar(file, sidecar)
 
@@ -1222,8 +1228,17 @@ def _sync_interface(
                 if title:
                     payload["title"] = title
                 payload.update({key: value for key, value in schema_payload.items() if key != "metadata"})
-                if schema_payload.get("metadata"):
-                    payload["metadata"] = {**(existing.get("metadata") or {}), **schema_payload["metadata"]}
+                existing_metadata = existing.get("metadata") if _is_record(existing.get("metadata")) else {}
+                merged_metadata = {**existing_metadata, **(schema_payload.get("metadata") or {})}
+                metadata_changed = bool(schema_payload.get("metadata"))
+                if (
+                    _code_uses_interface_components(source)
+                    and merged_metadata.get("useInterfaceComponents") is not True
+                ):
+                    merged_metadata["useInterfaceComponents"] = True
+                    metadata_changed = True
+                if metadata_changed:
+                    payload["metadata"] = merged_metadata
                 resp = client.post(f"{base}/api/interfaces/{target_id}/append_versions/", json=payload)
                 resp.raise_for_status()
                 data = resp.json()
@@ -1234,6 +1249,10 @@ def _sync_interface(
                 )
             elif target_id is None:
                 resolved_workspace_id = _resolve_workspace(client, base, workspace_id, workspace_title)
+                create_metadata = {
+                    **(schema_payload.get("metadata") or {}),
+                    "useInterfaceComponents": _code_uses_interface_components(source),
+                }
                 payload = {
                     "title": chosen_title,
                     "code": source,
@@ -1241,7 +1260,8 @@ def _sync_interface(
                     "versions": [new_version],
                     "messages": [history_message],
                     "artifacts": [artifact],
-                    **schema_payload,
+                    **{key: value for key, value in schema_payload.items() if key != "metadata"},
+                    "metadata": create_metadata,
                 }
                 if scenarios is not None:
                     payload["scenarios"] = scenarios
@@ -1260,12 +1280,24 @@ def _sync_interface(
             _surface_http_error(exc)
             raise typer.Exit(code=1) from None
 
+    if sample_only:
+        existing_sidecar_pref = (sidecar_entry or {}).get("use_interface_components")
+        synced_use_components = (
+            existing_sidecar_pref
+            if isinstance(existing_sidecar_pref, bool)
+            else _saved_component_setting(existing.get("metadata"), None, source)
+        )
+    else:
+        synced_metadata = data.get("metadata") if _is_record(data.get("metadata")) else payload.get("metadata")
+        synced_use_components = _saved_component_setting(synced_metadata, None, source)
+
     sidecar = sidecar if isinstance(sidecar, dict) else {}
     sidecar[base] = {
         "interface_id": target_id,
         "title": data.get("title") or chosen_title,
         "workspace": data.get("workspace"),
         "source_version": source_version,
+        "use_interface_components": synced_use_components,
         "last_pushed_hash": source_hash,
         "last_pushed_task_hash": task_hash,
         "last_pushed_at": datetime.now(timezone.utc).isoformat(),
@@ -1567,7 +1599,12 @@ def pull(
     ),
     force: bool = typer.Option(False, "--force", help="Overwrite existing local bundle files."),
 ) -> None:
-    """Pull a saved interface into a local bundle."""
+    """Pull a saved interface into a local bundle.
+
+    Records ``use_interface_components`` in the sidecar so pre-components interfaces stay opted out locally
+    until explicitly overridden via ``INTERFACE_SKILL_INTERFACES_COMPONENTS=true`` (in shell or ``.env``)
+    or ``resolve-flags.mjs --interfaces-components``.
+    """
     resolved_token = _resolve_token(ctx, token)
     if not resolved_token:
         typer.echo("error: --token or LABEL_STUDIO_API_KEY is required", err=True)
@@ -1652,6 +1689,8 @@ def pull(
     if has_scenarios and scenarios is not None:
         _write_bundle_file(scenarios_path, scenarios.rstrip() + "\n", force=force)
 
+    version_usage = selected_version.get("componentUsage") if selected_version is not None else None
+    use_interface_components = _saved_component_setting(data.get("metadata"), version_usage, source)
     source_hash = _source_hash(source, scenarios if has_scenarios else None)
     sidecar = {
         base: {
@@ -1659,6 +1698,7 @@ def pull(
             "title": data.get("title"),
             "workspace": data.get("workspace"),
             "source_version": source_version,
+            "use_interface_components": use_interface_components,
             "last_pushed_hash": source_hash,
             "last_pushed_at": datetime.now(timezone.utc).isoformat(),
         }
@@ -1666,6 +1706,15 @@ def pull(
     sidecar_path = _write_sidecar(screen_path, sidecar)
     typer.echo(f"wrote {sidecar_path}")
     typer.echo(typer.style(f"pulled interface #{interface_id} ({data.get('title', '')})", fg=typer.colors.GREEN))
+    if not use_interface_components:
+        typer.echo(
+            typer.style(
+                f"note: interface #{interface_id} does not use Interface Components; "
+                "local authoring keeps them off by default (set INTERFACE_SKILL_INTERFACES_COMPONENTS=true "
+                "or pass --interfaces-components to resolve-flags.mjs to opt in).",
+                fg=typer.colors.YELLOW,
+            )
+        )
 
 
 def _create_project(
@@ -1997,6 +2046,73 @@ SCENARIO_COMPONENTS_TEMPLATE = SCENARIO_TEMPLATE.replace(
 
 AUTHORING_CAPABILITIES_PATH = "/api/interfaces/authoring-capabilities/"
 
+_JS_TOKEN_RE = re.compile(
+    r'"(?:\\.|[^"\\\n])*"'
+    r"|'(?:\\.|[^'\\\n])*'"
+    r"|`(?:\\.|[^`\\])*`"
+    r"|/\*[\s\S]*?\*/"
+    r"|//[^\n]*"
+)
+_REQUIRED_COMPONENTS_RE = re.compile(r"\brequiredComponents\s*:\s*\[([^\]]*)\]")
+_QUOTED_NAME_RE = re.compile(r"""['"]([A-Za-z_$][A-Za-z0-9_$]*)['"]""")
+
+
+def _strip_js_comments(source: str) -> str:
+    return _JS_TOKEN_RE.sub(lambda m: "" if m.group(0).startswith(("//", "/*")) else m.group(0), source)
+
+
+def _code_uses_interface_components(source: str | None) -> bool:
+    """Return True when Screen code references InterfaceComponents (ignoring comments)."""
+    if not isinstance(source, str) or not source.strip():
+        return False
+    stripped = _strip_js_comments(source)
+    if "@humansignal/interface-components" in stripped or re.search(r"\bInterfaceComponents\b", stripped):
+        return True
+    return any(_QUOTED_NAME_RE.search(match.group(1)) is not None for match in _REQUIRED_COMPONENTS_RE.finditer(stripped))
+
+
+def _saved_component_setting(metadata: Any, version_usage: Any, code: str | None) -> bool:
+    """Resolve whether an existing saved interface opts into Interface Components (FIT-3921)."""
+    if _is_record(metadata) and isinstance(metadata.get("useInterfaceComponents"), bool):
+        return metadata["useInterfaceComponents"]
+    usage = (
+        version_usage
+        if _is_record(version_usage)
+        else (metadata.get("component_usage") if _is_record(metadata) else None)
+    )
+    if _is_record(usage) and "interface_components" in usage:
+        components = usage.get("interface_components")
+        return isinstance(components, list) and len(components) > 0
+    return _code_uses_interface_components(code)
+
+
+def _parse_bool_env(name: str) -> bool | None:
+    raw = os.getenv(name)
+    if raw is None:
+        return None
+    normalized = raw.strip().lower()
+    if normalized in {"1", "true", "yes", "on"}:
+        return True
+    if normalized in {"0", "false", "no", "off"}:
+        return False
+    return None
+
+
+def _env_interfaces_components_override() -> bool | None:
+    explicit = _parse_bool_env("INTERFACE_SKILL_INTERFACES_COMPONENTS")
+    if explicit is not None:
+        return explicit
+    preset = (os.getenv("INTERFACE_SKILL_CAPABILITIES_PRESET") or "").strip().lower()
+    if preset in {"ic", "all"}:
+        return True
+    if preset == "off":
+        return False
+    if _parse_bool_env("INTERFACE_SKILL_FLAGS_ON") is True:
+        return True
+    if _parse_bool_env("INTERFACE_SKILL_FLAGS_OFF") is True:
+        return False
+    return None
+
 
 def _host_interfaces_components_enabled(
     ctx: typer.Context | None,
@@ -2004,7 +2120,10 @@ def _host_interfaces_components_enabled(
     lse_url: str | None = None,
     token: str | None = None,
 ) -> bool:
-    """Return True only when an explicit target host reports ``interfaces_components`` enabled."""
+    """Return True when explicitly enabled by env override or when the target host reports ``interfaces_components``."""
+    env_override = _env_interfaces_components_override()
+    if env_override is not None:
+        return env_override
     base = _explicit_base_url(ctx, lse_url)
     resolved_token = _resolve_token(ctx, token)
     if not base or not resolved_token:
@@ -2039,7 +2158,10 @@ def init(
         help="Base URL of the Label Studio instance (defaults to LABEL_STUDIO_URL).",
     ),
 ) -> None:
-    """Create starter interface files."""
+    """Create starter interface files.
+
+    Set ``INTERFACE_SKILL_INTERFACES_COMPONENTS=true|false`` to override whether starter files use Interface Components.
+    """
     directory = directory.resolve()
     directory.mkdir(parents=True, exist_ok=True)
     target_paths = (
