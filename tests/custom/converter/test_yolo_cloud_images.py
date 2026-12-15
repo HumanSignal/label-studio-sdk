@@ -150,10 +150,12 @@ def test_get_local_path_cloud_presign_uses_base64_fileuri(monkeypatch, tmp_path)
     hostname = "https://labelstudio.example.com"
     requested = SimpleNamespace(url=None)
 
-    def fake_get(u, stream=False, headers=None, verify=None):
+    def fake_get(u, stream=False, headers=None, verify=None, **kwargs):
         requested.url = u
         response = MagicMock()
         response.content = b"img"
+        response.iter_content = lambda chunk_size=None: iter([b"img"])
+        response.headers = {}
         response.raise_for_status = lambda: None
         return response
 

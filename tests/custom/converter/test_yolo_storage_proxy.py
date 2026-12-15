@@ -77,11 +77,13 @@ def test_yolo_with_images_storage_proxy(monkeypatch, storage_proxy_task):
     token = "secret"
     requested = SimpleNamespace(url=None, headers=None)
 
-    def fake_get(u, stream=False, headers=None, verify=None):
+    def fake_get(u, stream=False, headers=None, verify=None, **kwargs):
         requested.url = u
         requested.headers = headers or {}
         response = MagicMock()
         response.content = b"\x89PNG\r\n"  # minimal bytes
+        response.iter_content = lambda chunk_size=None: iter([b"\x89PNG\r\n"])
+        response.headers = {}
         response.raise_for_status = lambda: None
         return response
 

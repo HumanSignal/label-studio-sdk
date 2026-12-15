@@ -150,11 +150,13 @@ def test_get_local_path_storage_proxy_filename_and_auth(monkeypatch, tmp_path):
 
     requested = SimpleNamespace(url=None, headers=None)
 
-    def fake_get(u, stream=False, headers=None, verify=None):
+    def fake_get(u, stream=False, headers=None, verify=None, **kwargs):
         requested.url = u
         requested.headers = headers or {}
         response = MagicMock()
         response.content = b"imgdata"
+        response.iter_content = lambda chunk_size=None: iter([b"imgdata"])
+        response.headers = {}
         response.raise_for_status = lambda: None
         return response
 
@@ -187,11 +189,13 @@ def test_get_base64_content_storage_proxy_rewrite(monkeypatch):
 
     requested = SimpleNamespace(url=None, headers=None)
 
-    def fake_get(u, headers=None, verify=None):
+    def fake_get(u, stream=False, headers=None, verify=None, **kwargs):
         requested.url = u
         requested.headers = headers or {}
         response = MagicMock()
         response.content = b"abc"
+        response.iter_content = lambda chunk_size=None: iter([b"abc"])
+        response.headers = {}
         response.raise_for_status = lambda: None
         return response
 
@@ -224,11 +228,13 @@ def test_get_local_path_upload_is_rewritten_to_storage_proxy(monkeypatch, tmp_pa
 
     requested = SimpleNamespace(url=None, headers=None)
 
-    def fake_get(u, stream=False, headers=None, verify=None):
+    def fake_get(u, stream=False, headers=None, verify=None, **kwargs):
         requested.url = u
         requested.headers = headers or {}
         response = MagicMock()
         response.content = b"imgdata"
+        response.iter_content = lambda chunk_size=None: iter([b"imgdata"])
+        response.headers = {}
         response.raise_for_status = lambda: None
         return response
 
@@ -266,7 +272,7 @@ def test_get_local_path_upload_proxy_fallback_to_data_upload(monkeypatch, tmp_pa
 
     calls = []
 
-    def fake_get(u, stream=False, headers=None, verify=None):
+    def fake_get(u, stream=False, headers=None, verify=None, **kwargs):
         calls.append(u)
         # First call to proxy -> 401
         if "storage-data/uploaded" in u:
@@ -274,6 +280,8 @@ def test_get_local_path_upload_proxy_fallback_to_data_upload(monkeypatch, tmp_pa
         # Second call to data/upload succeeds
         resp = MagicMock()
         resp.content = b"imgdata"
+        resp.iter_content = lambda chunk_size=None: iter([b"imgdata"])
+        resp.headers = {}
         resp.raise_for_status = lambda: None
         return resp
 
@@ -305,12 +313,14 @@ def test_get_base64_content_fallback(monkeypatch):
 
     calls = []
 
-    def fake_get(u, headers=None, verify=None):
+    def fake_get(u, stream=False, headers=None, verify=None, **kwargs):
         calls.append(u)
         if "storage-data/uploaded" in u:
             raise requests.exceptions.HTTPError("401")
         resp = MagicMock()
         resp.content = b"abc"
+        resp.iter_content = lambda chunk_size=None: iter([b"abc"])
+        resp.headers = {}
         resp.raise_for_status = lambda: None
         return resp
 

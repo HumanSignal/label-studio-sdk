@@ -40,6 +40,7 @@ from label_studio_sdk._extensions.label_studio_tools.core.utils.io import (
     http_session,
     is_cloud_storage_uri,
     local_files_resolver,
+    max_download_size,
 )
 from label_studio_sdk.converter.exports.yolo import process_and_save_yolo_annotations
 
@@ -207,6 +208,7 @@ class Converter(object):
         hostname=None,
         local_files_resolver=None,
         http_session=None,
+        max_download_size=None,
     ):
         """Initialize Label Studio Converter for Exports
 
@@ -219,6 +221,8 @@ class Converter(object):
           or returns None to skip it; see ``local_files_resolver()`` in label_studio_tools.core.utils.io
         :param http_session: requests.Session used for every media download instead of plain ``requests``,
           e.g. one that refuses internal addresses; see ``http_session()`` in label_studio_tools.core.utils.io
+        :param max_download_size: largest media file to download, in bytes (0 means no limit); larger files are
+          skipped. Defaults to MAX_DOWNLOAD_SIZE, see ``max_download_size()`` in label_studio_tools.core.utils.io
         """
         self.project_dir = project_dir
         self.upload_dir = upload_dir
@@ -229,6 +233,7 @@ class Converter(object):
         self.hostname = hostname
         self.local_files_resolver = local_files_resolver
         self.http_session = http_session
+        self.max_download_size = max_download_size
         self.is_keypoints = None
 
         if isinstance(config, dict):
@@ -261,6 +266,8 @@ class Converter(object):
                 stack.enter_context(local_files_resolver(self.local_files_resolver))
             if self.http_session:
                 stack.enter_context(http_session(self.http_session))
+            if self.max_download_size is not None:
+                stack.enter_context(max_download_size(self.max_download_size))
             return self._convert(input_data, output_data, format, is_dir=is_dir, **kwargs)
 
     def _convert(self, input_data, output_data, format, is_dir=True, **kwargs):

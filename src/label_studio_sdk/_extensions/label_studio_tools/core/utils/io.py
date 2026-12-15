@@ -7,7 +7,7 @@ import posixpath
 import shutil
 from contextlib import contextmanager
 from contextvars import ContextVar
-from tempfile import mkdtemp
+from tempfile import mkdtemp, mkstemp
 from typing import Callable, Optional
 from urllib.parse import parse_qs, urlparse
 
@@ -21,6 +21,11 @@ _DIR_APP_NAME = "label-studio"
 # No default: without an explicit root, Local Storage files are never read from disk
 LOCAL_FILES_DOCUMENT_ROOT = get_env("LOCAL_FILES_DOCUMENT_ROOT")
 VERIFY_SSL = get_env("VERIFY_SSL", default=True, is_bool=True)
+# Largest media file a download may produce, in bytes, counted after Content-Encoding is decoded. 0 means no limit.
+MAX_DOWNLOAD_SIZE = int(get_env("MAX_DOWNLOAD_SIZE", default=1024 * 1024 * 1024))
+_DOWNLOAD_CHUNK_SIZE = 1024 * 1024
+# requests reads a redirect's body before following it: a body up to this size is read, a longer one is not
+_REDIRECT_BODY_DRAIN_LIMIT = 64 * 1024
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +33,11 @@ _local_files_resolver: ContextVar[Optional[Callable[[str], Optional[str]]]] = Co
     "local_files_resolver", default=None
 )
 _http_session: ContextVar[Optional[requests.Session]] = ContextVar("http_session", default=None)
+_max_download_size: ContextVar[Optional[int]] = ContextVar("max_download_size", default=None)
+
+
+class DownloadTooLargeError(IOError):
+    """A media file is larger than the download limit (see ``max_download_size``)."""
 
 
 def concat_urls(base_url, url):
@@ -106,9 +116,100 @@ def http_session(session: Optional[requests.Session]):
         _http_session.reset(token)
 
 
+@contextmanager
+def max_download_size(limit: Optional[int]):
+    """Limit each media download to ``limit`` bytes for the duration of the block (0 means no limit).
+
+    Without it, MAX_DOWNLOAD_SIZE applies (env LABEL_STUDIO_MAX_DOWNLOAD_SIZE, 1 GiB by default).
+    """
+    token = _max_download_size.set(limit)
+    try:
+        yield
+    finally:
+        _max_download_size.reset(token)
+
+
+def _download_limit() -> int:
+    limit = _max_download_size.get()
+    return MAX_DOWNLOAD_SIZE if limit is None else limit
+
+
+def _is_short_redirect_body(response) -> bool:
+    """Whether the body of a redirect is known to be short, both on the wire and once decoded."""
+    raw = response.raw
+    remaining = getattr(raw, "length_remaining", None)
+    if getattr(raw, "chunked", False) or not isinstance(remaining, int):
+        return False
+    if remaining == 0:
+        return True
+    # A compressed body can decode to far more than it sends
+    return remaining <= _REDIRECT_BODY_DRAIN_LIMIT and not response.headers.get("Content-Encoding")
+
+
+def _skip_redirect_body(response, *args, **kwargs):
+    """Close a redirect's body unread: requests reads all of it before following, outside the download limit.
+
+    A short body, such as the empty one of the presign redirect, is left for requests to read, which keeps
+    the connection in the pool instead of opening a new one for every file.
+    """
+    if response.is_redirect and not _is_short_redirect_body(response):
+        response.raw.close()
+    return response
+
+
 def http_get(url, **kwargs):
     session = _http_session.get()
-    return (session or requests).get(url, **kwargs)
+    hooks = dict(kwargs.pop("hooks", None) or {})
+    response_hooks = hooks.get("response") or []
+    if callable(response_hooks):
+        response_hooks = [response_hooks]
+    # Runs for every response, each hop of a redirect included
+    hooks["response"] = [_skip_redirect_body, *response_hooks]
+    return (session or requests).get(url, hooks=hooks, **kwargs)
+
+
+def _iter_limited(response, url):
+    """Yield the decoded body of a streamed ``response`` in chunks, stopping at the download limit."""
+    limit = _download_limit()
+    try:
+        declared = response.headers.get("Content-Length")
+        if limit and declared and declared.isdigit() and not response.headers.get("Content-Encoding"):
+            if int(declared) > limit:
+                raise DownloadTooLargeError(f"File is larger than the {limit} byte download limit: {url}")
+        received = 0
+        # iter_content decodes Content-Encoding, so the limit counts the bytes that are actually stored
+        for chunk in response.iter_content(chunk_size=_DOWNLOAD_CHUNK_SIZE):
+            received += len(chunk)
+            if limit and received > limit:
+                raise DownloadTooLargeError(f"File is larger than the {limit} byte download limit: {url}")
+            yield chunk
+    finally:
+        response.close()
+
+
+def save_response(response, filepath, url=None):
+    """Write a streamed ``response`` to ``filepath`` in chunks, enforcing the download limit.
+
+    The body goes to a temporary file next to ``filepath`` that replaces it only once complete,
+    so a rejected or broken download leaves nothing behind.
+    """
+    directory = os.path.dirname(os.path.abspath(filepath))
+    fd, tmp_path = mkstemp(dir=directory, prefix=".download-", suffix=".part")
+    try:
+        with io.open(fd, mode="wb") as fout:
+            for chunk in _iter_limited(response, url or getattr(response, "url", "")):
+                fout.write(chunk)
+        os.replace(tmp_path, filepath)
+    except BaseException:
+        if os.path.exists(tmp_path):
+            os.remove(tmp_path)
+        raise
+    return filepath
+
+
+def _read_response(response, url):
+    """Return the decoded body of a streamed ``response``, enforcing the download limit."""
+    return b"".join(_iter_limited(response, url))
 
 
 def _local_files_root() -> Optional[str]:
@@ -465,9 +566,8 @@ def download_and_cache(
             target_filepath = fb_filepath
         except Exception:
             raise e
-    with io.open(target_filepath, mode="wb") as fout:
-        fout.write(r.content)
-        logger.info(f"File downloaded to {target_filepath}")
+    save_response(r, target_filepath, target_url)
+    logger.info(f"File downloaded to {target_filepath}")
     return target_filepath
 
 
@@ -614,9 +714,9 @@ def get_base64_content(
             fallback_upload_url = concat_urls(hostname, fallback_path)
 
     try:
-        r = http_get(url, headers=headers, verify=VERIFY_SSL)
+        r = http_get(url, stream=True, headers=headers, verify=VERIFY_SSL)
         r.raise_for_status()
-        return base64.b64encode(r.content).decode("utf-8")
+        return base64.b64encode(_read_response(r, url)).decode("utf-8")
     except requests.exceptions.SSLError as e:
         logger.error(
             f"SSL error during requests.get('{url}'): {e}\n"
@@ -631,9 +731,10 @@ def get_base64_content(
             )
             fb_headers = _build_headers(fallback_upload_url, hostname, access_token)
             try:
-                r = http_get(fallback_upload_url, headers=fb_headers, verify=VERIFY_SSL)
+                r = http_get(fallback_upload_url, stream=True, headers=fb_headers, verify=VERIFY_SSL)
                 r.raise_for_status()
-                return base64.b64encode(r.content).decode("utf-8")
             except Exception:
                 raise e
+            # Outside the try, so a download over the limit isn't reported as the proxy URL's error
+            return base64.b64encode(_read_response(r, fallback_upload_url)).decode("utf-8")
         raise e

@@ -195,6 +195,7 @@ def download(
         get_local_path,
         http_get,
         is_cloud_storage_uri,
+        save_response,
     )
 
     if is_cloud_storage_uri(url):
@@ -271,10 +272,9 @@ def download(
     if not os.path.exists(filepath):
         logger.info("Download {url} to {filepath}".format(url=url, filepath=filepath))
         if download_resources:
-            r = http_get(url)
+            r = http_get(url, stream=True)
             r.raise_for_status()
-            with io.open(filepath, mode="wb") as fout:
-                fout.write(r.content)
+            save_response(r, filepath, url)
     if return_relative_path:
         return os.path.join(os.path.basename(output_dir), os.path.basename(filename))
     return filepath
