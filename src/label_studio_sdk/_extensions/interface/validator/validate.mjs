@@ -1622,7 +1622,9 @@ function collectDeclaredTaskDataFields(mod) {
     for (const taskPath of effectivePaths) {
       if (seenPaths.has(taskPath)) continue;
       seenPaths.add(taskPath);
-      fields.push({ taskPath, dataType, optional: def.optional === true });
+      const requiredGroup =
+        typeof def.requiredGroup === "string" && def.requiredGroup.trim() ? def.requiredGroup.trim() : null;
+      fields.push({ taskPath, dataType, optional: def.optional === true, requiredGroup });
     }
   }
 
@@ -1674,6 +1676,30 @@ function collectRequiredTaskPaths(mod) {
   return [...paths];
 }
 
+// A task must fill at least one dataField of each inputSchema `requiredGroup` (alternative inputs such as
+// Document OCR's `pdf` or `pages`). Null, blank text and empty lists/objects do not count. Mirrors backend
+// validate_task_data_against_input_schema and playground-core findUnmetRequiredGroups (FIT-3996).
+function hasTaskDataValue(value) {
+  if (value === undefined || value === null) return false;
+  if (typeof value === "string") return value.trim().length > 0;
+  if (Array.isArray(value)) return value.length > 0;
+  if (isPlainObject(value)) return Object.keys(value).length > 0;
+  return true;
+}
+
+function collectUnmetRequiredGroups(mod, data) {
+  const groups = new Map();
+  for (const field of collectDeclaredTaskDataFields(mod)) {
+    if (!field.requiredGroup) continue;
+    const paths = groups.get(field.requiredGroup) ?? [];
+    paths.push(field.taskPath);
+    groups.set(field.requiredGroup, paths);
+  }
+  return [...groups.values()]
+    .filter((paths) => !paths.some((p) => hasTaskDataValue(getField(data, p))))
+    .map((paths) => [...paths].sort());
+}
+
 function isInlineTimeSeriesValue(value) {
   if (!isPlainObject(value)) return false;
   const columns = Object.values(value);
@@ -1718,6 +1744,15 @@ function validateSiblingTaskJson(mod, jsxPath) {
         warning: `task.json is empty ({}); missing sample values for required task paths: ${missingPaths.join(", ")}.`,
       };
     }
+    // Templates whose inputs are all alternatives (requiredGroup) have no required path, but still need one.
+    const emptyUnmetGroups = collectUnmetRequiredGroups(mod, parsed);
+    if (emptyUnmetGroups.length > 0) {
+      return {
+        warning: `task.json is empty ({}); missing a sample value for at least one of the task paths ${emptyUnmetGroups
+          .map((paths) => paths.join(" or "))
+          .join("; and one of ")}.`,
+      };
+    }
     return null;
   }
   const wrapped = isPlainObject(parsed.data) ? parsed.data : null;
@@ -1735,6 +1770,14 @@ function validateSiblingTaskJson(mod, jsxPath) {
   if (missingPaths.length > 0) {
     return {
       error: `task.json is missing required task paths: ${missingPaths.join(", ")}. Put each dataField default path at the top level of task.json.`,
+    };
+  }
+  const unmetGroups = collectUnmetRequiredGroups(mod, parsed);
+  if (unmetGroups.length > 0) {
+    return {
+      error: `task.json needs a value in at least one of the task paths ${unmetGroups
+        .map((paths) => paths.join(" or "))
+        .join("; and one of ")} (dataFields sharing a requiredGroup).`,
     };
   }
   const typeErrors = [];

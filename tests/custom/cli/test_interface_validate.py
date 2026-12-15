@@ -691,6 +691,49 @@ def test_validate_honors_input_schema_optional_datafields_without_repeating_on_p
     assert any("video_url_1" in err["message"] for err in bad_type_report["errors"]), bad_type_report
 
 
+ALTERNATIVE_INPUTS_SCREEN = OPTIONAL_SLOTS_SCREEN.replace(
+    'textField: { type: "dataField", dataType: "string", default: "text" },',
+    'textField: { type: "dataField", dataType: "string", default: "text", optional: true, requiredGroup: "media" },',
+).replace(
+    'videoUrl0Field: { type: "dataField", dataType: "string", default: "video_url_0", optional: true },',
+    'videoUrl0Field: { type: "dataField", dataType: "string", default: "video_url_0", optional: true, '
+    'requiredGroup: "media" },',
+)
+
+
+def test_validate_requires_one_field_of_a_required_group(tmp_path: Path) -> None:
+    """FIT-3996: a task.json with none of a requiredGroup's dataFields fails like backend import does."""
+    assert ALTERNATIVE_INPUTS_SCREEN.count('requiredGroup: "media"') == 2
+    _require_node_and_npm()
+    screen = tmp_path / "Screen.jsx"
+    screen.write_text(ALTERNATIVE_INPUTS_SCREEN, encoding="utf-8")
+    task_file = tmp_path / "task.json"
+
+    for data in ({"text": "Post body"}, {"video_url_0": "/static/interface-agent-assets/clip.mp4"}):
+        task_file.write_text(json.dumps(data), encoding="utf-8")
+        res = runner.invoke(interface_cli.app, ["validate", "--json", str(screen)])
+        assert res.exit_code == 0, res.output
+
+    # An empty task.json ({} from `interface pull`) warns instead of failing, like a missing required path.
+    task_file.write_text("{}", encoding="utf-8")
+    res_empty = runner.invoke(interface_cli.app, ["validate", "--json", str(screen)])
+    assert res_empty.exit_code == 0, res_empty.output
+    empty_report = _loads_cli_json(res_empty)
+    assert any(
+        "task.json is empty" in warning["message"] and "text or video_url_0" in warning["message"]
+        for warning in empty_report.get("warnings", [])
+    ), empty_report
+
+    for data in ({"video_url_1": "/static/interface-agent-assets/clip.mp4"}, {"text": "  ", "video_url_0": None}):
+        task_file.write_text(json.dumps(data), encoding="utf-8")
+        res = runner.invoke(interface_cli.app, ["validate", "--json", str(screen)])
+        assert res.exit_code == 1, res.output
+        report = _loads_cli_json(res)
+        assert any(
+            "at least one of the task paths text or video_url_0" in err["message"] for err in report["errors"]
+        ), report
+
+
 def test_validate_rejects_required_false_and_params_only_optional_datafields(tmp_path: Path) -> None:
     """FIT-3951: required: false is ignored by backend import validation, and paramsSchema-only
     optional: true is invisible to import validation. Both must fail SDK validation."""
