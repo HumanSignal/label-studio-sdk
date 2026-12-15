@@ -247,6 +247,13 @@ instance's components manifest, and the preview fetches each component chunk, st
 first time an interface uses it, keeping it with the cached snapshot for later runs. With `--offline`, only components a
 previous run already loaded are available.
 
+Media in task data: root-relative Label Studio paths such as `/static/...` or `/data/upload/...` are redirected to the
+configured instance, so `<img>`, `<audio>` and `<video>` elements load them as they do in Label Studio. Sample assets
+under `/static/interface-agent-assets/` and `/static/samples/` are also fetched by the preview itself, without the API
+token, so components that read their bytes (for example an audio waveform) work. The preview sandbox only connects to its own
+origin, and the organization allowlist does not apply to it, so use the root-relative path rather than a full
+`https://` URL to the same file. Requests to other origins are blocked, and the preview says so.
+
 View-Only users cannot mint the PAT needed for first-run bootstrap. Cookie SSO, OAuth proxies, and IAP browser bootstrap
 are out of scope; allow access to `/react-app/local-playground/` and `/react-app/editor-standalone/`, or populate the
 cache from a reachable instance. Cached live preview still works without a token. `validate` remains fully local, while
