@@ -62,13 +62,13 @@ function parseResults() {
 CLEAN_COMPONENT_SCREEN = _module(
     """const LABELS = ["Person", "Vehicle"];
 
-function Screen({ task, regions = [], onRegionsChange }) {
+function Screen({ task, regions = [], addRegion, updateRegion, deleteRegion }) {
   const [labels, setLabels] = React.useState([]);
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--spacing-base)", padding: "var(--spacing-base)" }}>
       <EditorUI.Typography variant="title" size="small">Review detections</EditorUI.Typography>
       <InterfaceComponents.LabelPicker labels={LABELS.map((value) => ({ value }))} value={labels} onChange={setLabels} />
-      <InterfaceComponents.ImageCanvas src={task?.data?.image || ""} regions={regions} onRegionsChange={onRegionsChange} activeLabels={labels} />
+      <InterfaceComponents.ImageCanvas src={task?.data?.image || ""} regions={regions} addRegion={addRegion} updateRegion={updateRegion} deleteRegion={deleteRegion} activeLabels={labels} />
     </div>
   );
 }

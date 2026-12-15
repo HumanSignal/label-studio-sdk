@@ -427,6 +427,12 @@ function validate(source, options = {}) {
       errors.push({ stage: "pan-bounds", message: panBounds.error });
     }
 
+    // ── layer 7a3: annotation state must reach the editor shell (port of interface-utils.ts) ──
+    const persistence = validatePersistentAnnotationState(source, { hasOutputSchema: metadata.hasOutputSchema });
+    if (!persistence.ok && persistence.error) {
+      errors.push({ stage: "persistence", message: persistence.error });
+    }
+
     // ── layer 7b: sibling task.json schema & envelope sanity ─────────────
     if (options.filePath) {
       const taskCheck = validateSiblingTaskJson(mod, options.filePath);
@@ -1893,6 +1899,42 @@ function enclosingContextBefore(code, index) {
 function isZeroOrResetPanArgs(argsText) {
   const compact = argsText.replace(/\s+/g, "");
   return /^\{\s*(?:x:0,y:0|y:0,x:0)\s*\}$/.test(compact) || compact === "0" || compact === "FIT_VIEW";
+}
+
+// Port of interface-utils.ts:validatePersistentAnnotationState (FIT-4000). Keep the regexes identical so
+// `interface validate` and Save in Create Interface give the same verdict. Declared inside the function:
+// main() runs at module load, before module-level consts below it are initialised.
+function validatePersistentAnnotationState(source, options = {}) {
+  const SHELL_MUTATION_NAMES =
+    "addRegion|updateRegion|updateRegions|deleteRegion|deleteRegions|applyRegionTransaction|addRelation|updateRelation|deleteRelation";
+  const SHELL_MUTATION_CALL_RE = new RegExp(String.raw`\b(?:props\.)?(?:${SHELL_MUTATION_NAMES})\s*(?:\?\.)?\s*\(`);
+  const SHELL_MUTATION_FALLBACK_CALL_RE = new RegExp(String.raw`\(\s*(?:props\.)?(?:${SHELL_MUTATION_NAMES})\s*\|\|`);
+  // JSX prop (addRegion={props.addRegion}) or object property spread onto a component (wire(): onAddRegion: props.addRegion).
+  const SHELL_MUTATION_PASSED_AS_PROP_RE = new RegExp(
+    String.raw`(?:=\s*\{\s*|\b[A-Za-z_$][\w$]*\s*:\s*)(?:props\.)?(?:${SHELL_MUTATION_NAMES})(?=\s*[,}\n])`,
+  );
+  if (!options.hasOutputSchema) return { ok: true, skipped: true };
+  if (!/\b(?:React\.)?useState\s*\(/.test(source)) return { ok: true, skipped: true };
+  const hasInteractiveHandler =
+    /\bon(?:Click|Change|Input|MouseDown|MouseUp|PointerDown|PointerUp|KeyDown|KeyUp|Submit)\s*=/.test(source) ||
+    /\baddEventListener\s*\(/.test(source);
+  if (!hasInteractiveHandler) return { ok: true, skipped: true };
+  if (
+    SHELL_MUTATION_CALL_RE.test(source) ||
+    SHELL_MUTATION_FALLBACK_CALL_RE.test(source) ||
+    SHELL_MUTATION_PASSED_AS_PROP_RE.test(source)
+  ) {
+    return { ok: true };
+  }
+  return {
+    ok: false,
+    error: [
+      "Annotation persistence validation failed:",
+      "",
+      "This interface appears to update local React state from user interactions, but it does not call shell mutation callbacks such as props.addRegion or props.updateRegion.",
+      "Annotation values stored only in useState look interactive in preview but are not owned by the editor shell and will not reliably save or reload.",
+    ].join("\n"),
+  };
 }
 
 function validateImagePanBounds(source) {

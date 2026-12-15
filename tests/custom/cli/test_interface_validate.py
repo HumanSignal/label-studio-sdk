@@ -951,5 +951,181 @@ function Screen(props) {
         screen.write_text(src, encoding="utf-8")
         result = runner.invoke(interface_cli.app, ["validate", "--json", str(screen)])
         report = _loads_cli_json(result)
-        assert result.exit_code == 0, f"{name}: {report}"
-        assert not any(err["stage"] == "pan-bounds" for err in report["errors"]), f"{name}: {report}"
+        # These pan-only stubs keep view state in useState and never write an annotation, so the persistence
+        # layer (FIT-4000, tested on its own below) flags them; everything else must pass.
+        other_errors = [err for err in report["errors"] if err["stage"] != "persistence"]
+        assert not other_errors, f"{name}: {report}"
+
+
+def _verdict_screen(body: str) -> str:
+    """A one-question choices Screen; ``body`` supplies ``function Screen(props)``."""
+    return (
+        body
+        + """
+const FROM_NAME = "verdict";
+const TO_NAME = "text";
+
+({
+  default: Screen,
+  outputSchema: {
+    type: "object",
+    properties: { verdict: { type: "string", enum: ["Yes", "No"] } },
+  },
+  getResults(regions = []) {
+    return regions
+      .filter((r) => r.id === FROM_NAME)
+      .map((r) => ({ from_name: FROM_NAME, to_name: TO_NAME, type: "choices", value: { choices: r.choices } }));
+  },
+  parseResults(results = []) {
+    return {
+      regions: results
+        .filter((r) => r.from_name === FROM_NAME)
+        .map((r) => ({ id: FROM_NAME, choices: r.value.choices })),
+      relations: [],
+    };
+  },
+})
+"""
+    )
+
+
+def _persistence_errors(report: dict[str, Any]) -> list[dict[str, Any]]:
+    return [err for err in report["errors"] if err["stage"] == "persistence"]
+
+
+def test_validate_rejects_answers_kept_only_in_local_state(tmp_path: Path) -> None:
+    """FIT-4000: the web Save rejects a Screen whose answers live only in useState; `interface validate` must too,
+    or an interface that works locally fails to save in Create Interface."""
+    _require_node_and_npm()
+    screen = tmp_path / "Screen.jsx"
+    screen.write_text(
+        _verdict_screen(
+            """
+function Screen(props) {
+  const [verdict, setVerdict] = useState(null);
+  return <button onClick={() => setVerdict("Yes")}>{verdict || "Choose"}</button>;
+}
+"""
+        ),
+        encoding="utf-8",
+    )
+
+    result = runner.invoke(interface_cli.app, ["validate", "--json", str(screen)])
+
+    report = _loads_cli_json(result)
+    assert result.exit_code == 1, report
+    assert _persistence_errors(report), report
+
+
+def test_validate_accepts_shell_callbacks_passed_to_a_component(tmp_path: Path) -> None:
+    """FIT-4000: view state in useState is fine when a component owning the answers gets the shell callbacks."""
+    _require_node_and_npm()
+    screen = tmp_path / "Screen.jsx"
+    screen.write_text(
+        _verdict_screen(
+            """
+function Pager() {
+  const [page, setPage] = useState(0);
+  return <button onClick={() => setPage(page + 1)}>Page {page + 1}</button>;
+}
+function VerdictPicker({ regions = [], onAdd }) {
+  return <button onClick={() => onAdd({ id: "verdict", choices: ["Yes"] })}>Yes</button>;
+}
+function Screen(props) {
+  return (
+    <div>
+      <Pager />
+      <VerdictPicker regions={props.regions} onAdd={props.addRegion} />
+    </div>
+  );
+}
+"""
+        ),
+        encoding="utf-8",
+    )
+
+    result = runner.invoke(interface_cli.app, ["validate", "--json", str(screen)])
+
+    report = _loads_cli_json(result)
+    assert not _persistence_errors(report), report
+
+
+def test_validate_accepts_shell_callbacks_forwarded_by_a_wire_helper(tmp_path: Path) -> None:
+    """FIT-4000 review: multi-canvas recipes (TranscriptScreen, MultiStreamScreen) keep activeLabels in useState and
+    forward the shell callbacks as object properties spread onto each canvas."""
+    _require_node_and_npm()
+    screen = tmp_path / "Screen.jsx"
+    screen.write_text(
+        _verdict_screen(
+            """
+function VerdictPicker({ onAddRegion }) {
+  return <button onClick={() => onAddRegion({ id: "verdict", choices: ["Yes"] })}>Yes</button>;
+}
+function Screen(props) {
+  const [activeLabels, setActiveLabels] = React.useState(["Yes"]);
+  const wire = () => ({
+    regions: props.regions,
+    onAddRegion: props.addRegion,
+    onUpdateRegion: props.updateRegion,
+    onDeleteRegion: props.deleteRegion,
+  });
+  return (
+    <div>
+      <button onClick={() => setActiveLabels(["No"])}>{activeLabels.join(", ")}</button>
+      <VerdictPicker {...wire()} />
+    </div>
+  );
+}
+"""
+        ),
+        encoding="utf-8",
+    )
+
+    result = runner.invoke(interface_cli.app, ["validate", "--json", str(screen)])
+
+    report = _loads_cli_json(result)
+    assert not _persistence_errors(report), report
+
+
+def test_validate_accepts_apply_region_transaction_mutations(tmp_path: Path) -> None:
+    """FIT-4000 review: applyRegionTransaction / updateRegions / deleteRegions are shell mutations too."""
+    _require_node_and_npm()
+    screen = tmp_path / "Screen.jsx"
+    screen.write_text(
+        _verdict_screen(
+            """
+function Screen(props) {
+  const [tool, setTool] = useState("box");
+  const commit = (command) => {
+    if (!props.applyRegionTransaction) return;
+    props.applyRegionTransaction(command);
+  };
+  return <button onClick={() => commit({ ops: [], tool })}>Apply</button>;
+}
+"""
+        ),
+        encoding="utf-8",
+    )
+
+    result = runner.invoke(interface_cli.app, ["validate", "--json", str(screen)])
+
+    report = _loads_cli_json(result)
+    assert not _persistence_errors(report), report
+
+
+@pytest.mark.parametrize("module_file", ["Screen.jsx", "Scene.components.jsx"])
+def test_validate_lidar_system_template_has_no_persistence_error(tmp_path: Path, module_file: str) -> None:
+    """FIT-4000 review: the lidar template mutates regions only through props.applyRegionTransaction."""
+    _require_node_and_npm()
+    tmpl_dir = _find_monorepo_path(
+        "services/lse/label_studio_enterprise/lse_interfaces/system_template_catalog/lidar-scene-annotation"
+    )
+    if tmpl_dir is None:
+        pytest.skip("lidar-scene-annotation system template not present in sparse/SDK-only checkout")
+    shutil.copy(tmpl_dir / module_file, tmp_path / "Screen.jsx")
+    shutil.copy(tmpl_dir / "task.json", tmp_path / "task.json")
+
+    result = runner.invoke(interface_cli.app, ["validate", "--json", str(tmp_path / "Screen.jsx")])
+
+    report = _loads_cli_json(result)
+    assert not _persistence_errors(report), report
