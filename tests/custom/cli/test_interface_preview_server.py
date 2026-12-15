@@ -590,6 +590,53 @@ def test_sandbox_offline_serves_only_cached_components(tmp_path: Path) -> None:
         assert requests == []
 
 
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/static/samples/opossum_snow.mp4",
+        "/static/interface-agent-assets/a.png?v=2",
+        "/data/upload/12/clip.mp4",
+        "/storage-data/uploaded/?filepath=upload/12/clip.mp4",
+    ],
+)
+@pytest.mark.parametrize("listener", ["host", "sandbox"])
+def test_root_relative_label_studio_media_redirects_to_label_studio(tmp_path: Path, listener: str, path: str) -> None:
+    """Task data such as `/static/samples/x.mp4` resolves against the preview page, as it does in Label Studio."""
+    requests: list[httpx.Request] = []
+    client, server = _component_server(tmp_path, _component_upstream(requests))
+    with client, server:
+        origin = server.host_origin if listener == "host" else server.sandbox_origin
+        response = httpx.get(f"{origin}{path}")
+        assert response.status_code == 307
+        assert response.headers["Location"] == f"https://ls.example{path}"
+        assert "Authorization" not in response.headers
+        assert requests == []
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/projects/",
+        "/",
+        "/static",
+        "/static/../api/projects/",
+        "/static/%2e%2e/api/projects/",
+        "//evil.example/static/a.png",
+        "/user/login/",
+    ],
+)
+@pytest.mark.parametrize("listener", ["host", "sandbox"])
+def test_other_paths_outside_the_capability_stay_forbidden(tmp_path: Path, listener: str, path: str) -> None:
+    requests: list[httpx.Request] = []
+    client, server = _component_server(tmp_path, _component_upstream(requests))
+    with client, server:
+        origin = server.host_origin if listener == "host" else server.sandbox_origin
+        response = httpx.get(f"{origin}{path}")
+        assert response.status_code == 403
+        assert "Location" not in response.headers
+        assert requests == []
+
+
 def test_save_bff_asks_the_provider_for_headers_on_every_request(tmp_path: Path) -> None:
     """FIT-3310: headers are not fixed at startup, so a renewed access token reaches the next Save."""
     requests: list[httpx.Request] = []

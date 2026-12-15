@@ -12,7 +12,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path, PurePosixPath
 from typing import Any, Protocol
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import unquote, urlencode, urlsplit
 
 import httpx
 from .protocol import PROTOCOL_VERSION, PreviewFileUpdate
@@ -33,6 +33,11 @@ _PERMISSION_DENIED_FALLBACK = "You do not have permission to perform this action
 # `.gz`: DocumentCanvas OCR fetches its gzipped English model as a component asset (FIT-3630).
 _COMPONENT_FILE_RE = re.compile(r"(?:assets/)?[\w.-]+\.[A-Za-z0-9_-]{8}\.(?:js|css|wasm|gz)|icons/[A-Z][A-Za-z0-9]*\.js")
 _MAX_COMPONENT_FILE_BYTES = 64 * 1024 * 1024
+
+# Root-relative media paths Label Studio serves. The sandbox resolves task values such as
+# `/static/samples/clip.mp4` against the page that embeds it, which is the Label Studio app in Label Studio
+# and this loopback server in the preview, so these are redirected to the Label Studio instance.
+_LABEL_STUDIO_MEDIA_PREFIXES = ("/static/", "/data/", "/storage-data/")
 
 
 # Fixed types for the files the preview serves: `mimetypes` reads the Windows registry, which can lack
@@ -74,6 +79,32 @@ def _is_safe_asset_relative(value: str) -> bool:
         return False
     path = PurePosixPath(value)
     return not path.is_absolute() and ".." not in path.parts and path != PurePosixPath(".")
+
+
+def _label_studio_media_path(raw_path: str) -> str | None:
+    """Path and query to request from Label Studio for a root-relative media URL, or None for any other path."""
+    path, _, query = raw_path.partition("#")[0].partition("?")
+    if not path.startswith(_LABEL_STUDIO_MEDIA_PREFIXES):
+        return None
+    decoded = path
+    while (next_decoded := unquote(decoded)) != decoded:
+        decoded = next_decoded
+    if "\\" in decoded or "\x00" in decoded or ".." in PurePosixPath(decoded).parts:
+        return None
+    return f"{path}?{query}" if query else path
+
+
+def _send_label_studio_media_redirect(handler: BaseHTTPRequestHandler, upstream_origin: str) -> bool:
+    """Redirect a root-relative Label Studio media request to the instance; False when the path is not one."""
+    media_path = _label_studio_media_path(handler.path)
+    if media_path is None:
+        return False
+    handler.send_response(HTTPStatus.TEMPORARY_REDIRECT)
+    handler.send_header("Location", f"{upstream_origin}{media_path}")
+    handler.send_header("Content-Length", "0")
+    handler.send_header("Cache-Control", "no-store")
+    handler.end_headers()
+    return True
 
 
 def _coerce_interface_id(value: int | None) -> int | None:
@@ -347,6 +378,8 @@ class LocalPreviewServer:
                 super().end_headers()
 
             def do_GET(self) -> None:
+                if _send_label_studio_media_redirect(self, owner.upstream_origin):
+                    return
                 parsed = urlsplit(self.path)
                 relative = self._capability_relative(parsed.path)
                 if relative is None:
@@ -565,7 +598,8 @@ class LocalPreviewServer:
                 parsed = urlsplit(self.path)
                 prefix = f"/{owner.sandbox_capability}/"
                 if not parsed.path.startswith(prefix):
-                    self.send_error(HTTPStatus.FORBIDDEN)
+                    if not _send_label_studio_media_redirect(self, owner.upstream_origin):
+                        self.send_error(HTTPStatus.FORBIDDEN)
                     return
                 relative = parsed.path[len(prefix) :]
                 if not relative or not _is_safe_asset_relative(relative):
