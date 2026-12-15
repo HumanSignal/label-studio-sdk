@@ -85,7 +85,7 @@ class Annotation(UncheckedBaseModel):
     How much time it took to annotate the task
     """
 
-    locked_answers: typing.Optional[typing.Any] = pydantic.Field(default=None)
+    locked_answers: typing.Optional[typing.List[typing.Dict[str, typing.Any]]] = pydantic.Field(default=None)
     """
     For a partial annotation, the answers it was given pre-selected and locked, as result items. Never part of the result. Null when none
     """

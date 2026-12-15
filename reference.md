@@ -1085,7 +1085,7 @@ client.annotations.delete_bulk(
 </dl>
 </details>
 
-<details><summary><code>client.annotations.<a href="src/label_studio_sdk/annotations/client.py#L72-L205">create_bulk</a>(...) -> typing.List[CreateBulkAnnotationsResponseItem]</code></summary>
+<details><summary><code>client.annotations.<a href="src/label_studio_sdk/annotations/client.py#L72-L200">create_bulk</a>(...) -> typing.List[CreateBulkAnnotationsResponseItem]</code></summary>
 <dl>
 <dd>
 
@@ -1213,14 +1213,6 @@ Action which was performed in the last annotation history item
 <dl>
 <dd>
 
-**locked_answers:** `typing.Optional[typing.Any]` — For a partial annotation, the answers it was given pre-selected and locked, as result items. Never part of the result. Null when none
-    
-</dd>
-</dl>
-
-<dl>
-<dd>
-
 **parent_annotation:** `typing.Optional[int]` — Points to the parent annotation from which this annotation was created
     
 </dd>
@@ -1313,7 +1305,7 @@ Action which was performed in the last annotation history item
 </dl>
 </details>
 
-<details><summary><code>client.annotations.<a href="src/label_studio_sdk/annotations/client.py#L207-L235">get</a>(...) -> Annotation</code></summary>
+<details><summary><code>client.annotations.<a href="src/label_studio_sdk/annotations/client.py#L202-L230">get</a>(...) -> Annotation</code></summary>
 <dl>
 <dd>
 
@@ -1386,7 +1378,7 @@ client.annotations.get(
 </dl>
 </details>
 
-<details><summary><code>client.annotations.<a href="src/label_studio_sdk/annotations/client.py#L237-L264">delete</a>(...)</code></summary>
+<details><summary><code>client.annotations.<a href="src/label_studio_sdk/annotations/client.py#L232-L259">delete</a>(...)</code></summary>
 <dl>
 <dd>
 
@@ -1459,7 +1451,7 @@ client.annotations.delete(
 </dl>
 </details>
 
-<details><summary><code>client.annotations.<a href="src/label_studio_sdk/annotations/client.py#L266-L396">update</a>(...) -> Annotation</code></summary>
+<details><summary><code>client.annotations.<a href="src/label_studio_sdk/annotations/client.py#L261-L386">update</a>(...) -> Annotation</code></summary>
 <dl>
 <dd>
 
@@ -1597,14 +1589,6 @@ Action which was performed in the last annotation history item
 <dl>
 <dd>
 
-**locked_answers:** `typing.Optional[typing.Any]` — For a partial annotation, the answers it was given pre-selected and locked, as result items. Never part of the result. Null when none
-    
-</dd>
-</dl>
-
-<dl>
-<dd>
-
 **parent_annotation:** `typing.Optional[int]` — Points to the parent annotation from which this annotation was created
     
 </dd>
@@ -1681,7 +1665,7 @@ Action which was performed in the last annotation history item
 </dl>
 </details>
 
-<details><summary><code>client.annotations.<a href="src/label_studio_sdk/annotations/client.py#L398-L432">list</a>(...) -> typing.List[Annotation]</code></summary>
+<details><summary><code>client.annotations.<a href="src/label_studio_sdk/annotations/client.py#L388-L422">list</a>(...) -> typing.List[Annotation]</code></summary>
 <dl>
 <dd>
 
@@ -1762,7 +1746,7 @@ client.annotations.list(
 </dl>
 </details>
 
-<details><summary><code>client.annotations.<a href="src/label_studio_sdk/annotations/client.py#L434-L580">create</a>(...) -> Annotation</code></summary>
+<details><summary><code>client.annotations.<a href="src/label_studio_sdk/annotations/client.py#L424-L565">create</a>(...) -> Annotation</code></summary>
 <dl>
 <dd>
 
