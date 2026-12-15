@@ -12,7 +12,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path, PurePosixPath
 from typing import Any, Protocol
-from urllib.parse import unquote, urlencode, urlsplit
+from urllib.parse import quote, unquote, urlencode, urlsplit
 
 import httpx
 from .protocol import PROTOCOL_VERSION, PreviewFileUpdate
@@ -33,6 +33,10 @@ _PERMISSION_DENIED_FALLBACK = "You do not have permission to perform this action
 # `.gz`: DocumentCanvas OCR fetches its gzipped English model as a component asset (FIT-3630).
 _COMPONENT_FILE_RE = re.compile(r"(?:assets/)?[\w.-]+\.[A-Za-z0-9_-]{8}\.(?:js|css|wasm|gz)|icons/[A-Z][A-Za-z0-9]*\.js")
 _MAX_COMPONENT_FILE_BYTES = 64 * 1024 * 1024
+# Public sample media Custom Interfaces may load (the create-interface skill's defaults). The playground's fetch
+# bridge requests them on the host origin, as the labeling sandbox does in Label Studio, so the host proxies them.
+_STATIC_MEDIA_PREFIXES = ("/static/interface-agent-assets/", "/static/samples/")
+_MAX_STATIC_MEDIA_BYTES = 64 * 1024 * 1024
 
 # Root-relative media paths Label Studio serves. The sandbox resolves task values such as
 # `/static/samples/clip.mp4` against the page that embeds it, which is the Label Studio app in Label Studio
@@ -378,9 +382,12 @@ class LocalPreviewServer:
                 super().end_headers()
 
             def do_GET(self) -> None:
+                parsed = urlsplit(self.path)
+                if parsed.path.startswith(_STATIC_MEDIA_PREFIXES):
+                    self._static_media("GET", parsed.path)
+                    return
                 if _send_label_studio_media_redirect(self, owner.upstream_origin):
                     return
-                parsed = urlsplit(self.path)
                 relative = self._capability_relative(parsed.path)
                 if relative is None:
                     return
@@ -390,6 +397,13 @@ class LocalPreviewServer:
                     self._proxy("GET", relative, parsed.query)
                 else:
                     self._serve_local_asset(relative)
+
+            def do_HEAD(self) -> None:
+                parsed = urlsplit(self.path)
+                if parsed.path.startswith(_STATIC_MEDIA_PREFIXES):
+                    self._static_media("HEAD", parsed.path)
+                    return
+                self.send_error(HTTPStatus.FORBIDDEN)
 
             def do_POST(self) -> None:
                 self._proxy_request("POST")
@@ -440,6 +454,21 @@ class LocalPreviewServer:
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
                 self.wfile.write(content)
+
+            def _static_media(self, method: str, path: str) -> None:
+                fetched = owner._fetch_static_media(method, path)
+                if fetched is None:
+                    self.send_error(HTTPStatus.NOT_FOUND)
+                    return
+                content_type, content, content_length = fetched
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", content_type)
+                if content_length is not None:
+                    self.send_header("Content-Length", content_length)
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                if method == "GET":
+                    self.wfile.write(content)
 
             def _events(self) -> None:
                 try:
@@ -664,6 +693,39 @@ class LocalPreviewServer:
         finally:
             staging.unlink(missing_ok=True)
         return True
+
+    def _fetch_static_media(self, method: str, path: str) -> tuple[str, bytes, str | None] | None:
+        """Fetch one public sample media file from Label Studio; None when it is unavailable.
+
+        Like component files, these are public static assets, so the request carries no API token. Offline
+        previews make no upstream requests.
+        """
+        if not self.fetch_components:
+            return None
+        prefix = next(prefix for prefix in _STATIC_MEDIA_PREFIXES if path.startswith(prefix))
+        relative = unquote(path[len(prefix) :])
+        if not _is_safe_asset_relative(relative):
+            return None
+        assert self._upstream_client is not None
+        url = f"{self.upstream_origin}{prefix}{quote(relative)}"
+        body = bytearray()
+        try:
+            with self._upstream_client.stream(method, url, follow_redirects=False) as response:
+                if response.status_code != HTTPStatus.OK:
+                    return None
+                content_type = response.headers.get("Content-Type") or _guess_content_type(relative)
+                if method == "HEAD":
+                    raw_length = response.headers.get("Content-Length", "").strip()
+                    content_length = raw_length if raw_length.isascii() and raw_length.isdigit() else None
+                    return content_type, b"", content_length
+                for chunk in response.iter_bytes():
+                    body.extend(chunk)
+                    if len(body) > _MAX_STATIC_MEDIA_BYTES:
+                        return None
+        except httpx.HTTPError:
+            return None
+        content = bytes(body)
+        return content_type, content, str(len(content))
 
     def _sandbox_csp(self) -> str:
         return "; ".join(

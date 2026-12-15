@@ -590,18 +590,117 @@ def test_sandbox_offline_serves_only_cached_components(tmp_path: Path) -> None:
         assert requests == []
 
 
+def _static_asset_upstream(requests: list[httpx.Request]):
+    files = {
+        "/static/interface-agent-assets/nara-written-document-analysis.pdf": b"%PDF-1.4 sample",
+        "/static/samples/sample.jpg": b"\xff\xd8jpeg",
+    }
+
+    def upstream(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        body = files.get(request.url.path)
+        if body is None:
+            return httpx.Response(404, content=b"missing", request=request)
+        content_type = "application/pdf" if request.url.path.endswith(".pdf") else "image/jpeg"
+        if request.method == "HEAD":
+            return httpx.Response(
+                200,
+                headers={"Content-Type": content_type, "Content-Length": str(len(body))},
+                request=request,
+            )
+        return httpx.Response(200, content=body, headers={"Content-Type": content_type}, request=request)
+
+    return upstream
+
+
+def test_host_serves_approved_sample_media_from_label_studio(tmp_path: Path) -> None:
+    # The playground's fetch bridge requests `/static/interface-agent-assets/...` and `/static/samples/...`
+    # on the host origin, where `connect-src 'self'` blocks cross-origin redirects.
+    requests: list[httpx.Request] = []
+    client, server = _component_server(tmp_path, _static_asset_upstream(requests))
+    with client, server:
+        pdf = httpx.get(f"{server.host_origin}/static/interface-agent-assets/nara-written-document-analysis.pdf")
+        assert pdf.status_code == 200
+        assert pdf.content == b"%PDF-1.4 sample"
+        assert pdf.headers["Content-Type"] == "application/pdf"
+        assert pdf.headers["X-Content-Type-Options"] == "nosniff"
+
+        head = httpx.head(f"{server.host_origin}/static/interface-agent-assets/nara-written-document-analysis.pdf")
+        assert head.status_code == 200
+        assert head.headers["Content-Type"] == "application/pdf"
+        assert head.headers["Content-Length"] == str(len(b"%PDF-1.4 sample"))
+        assert head.content == b""
+
+        image = httpx.get(f"{server.host_origin}/static/samples/sample.jpg?cache=1")
+        assert image.status_code == 200
+        assert image.content == b"\xff\xd8jpeg"
+
+        assert httpx.get(f"{server.host_origin}/static/interface-agent-assets/missing.pdf").status_code == 404
+
+        assert [str(request.url) for request in requests if request.method == "GET"] == [
+            "https://ls.example/static/interface-agent-assets/nara-written-document-analysis.pdf",
+            "https://ls.example/static/samples/sample.jpg",
+            "https://ls.example/static/interface-agent-assets/missing.pdf",
+        ]
+        # Public static assets: never send the API token upstream.
+        assert all("Authorization" not in request.headers for request in requests)
+
+
 @pytest.mark.parametrize(
     "path",
     [
-        "/static/samples/opossum_snow.mp4",
-        "/static/interface-agent-assets/a.png?v=2",
-        "/data/upload/12/clip.mp4",
-        "/storage-data/uploaded/?filepath=upload/12/clip.mp4",
+        "/static/interface-agent-assets/",
+        "/static/interface-agent-assets/%2e%2e/%2e%2e/api/projects/",
+        "/static/interface-agent-assets/a%5Cb.pdf",
+        "/api/projects/",
     ],
 )
-@pytest.mark.parametrize("listener", ["host", "sandbox"])
+def test_host_rejects_other_paths_without_capability_and_without_fetching(tmp_path: Path, path: str) -> None:
+    requests: list[httpx.Request] = []
+    client, server = _component_server(tmp_path, _static_asset_upstream(requests))
+    with client, server:
+        response = httpx.get(f"{server.host_origin}{path}")
+        assert response.status_code in (403, 404)
+        assert requests == []
+
+
+def test_host_offline_does_not_fetch_sample_media(tmp_path: Path) -> None:
+    requests: list[httpx.Request] = []
+    client, server = _component_server(tmp_path, _static_asset_upstream(requests), fetch_components=False)
+    with client, server:
+        url = f"{server.host_origin}/static/interface-agent-assets/nara-written-document-analysis.pdf"
+        assert httpx.get(url).status_code == 404
+        assert requests == []
+
+
+def test_host_head_sample_media_omits_content_length_when_upstream_omits_it(tmp_path: Path) -> None:
+    def upstream(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, headers={"Content-Type": "application/pdf"}, request=request)
+
+    client, server = _component_server(tmp_path, upstream)
+    with client, server:
+        head = httpx.head(f"{server.host_origin}/static/interface-agent-assets/nara-written-document-analysis.pdf")
+        assert head.status_code == 200
+        assert head.headers["Content-Type"] == "application/pdf"
+        assert "Content-Length" not in head.headers
+        assert head.content == b""
+
+
+@pytest.mark.parametrize(
+    ("listener", "path"),
+    [
+        ("sandbox", "/static/samples/opossum_snow.mp4"),
+        ("sandbox", "/static/interface-agent-assets/a.png?v=2"),
+        ("sandbox", "/static/other/logo.png"),
+        ("sandbox", "/data/upload/12/clip.mp4"),
+        ("sandbox", "/storage-data/uploaded/?filepath=upload/12/clip.mp4"),
+        ("host", "/static/other/logo.png"),
+        ("host", "/data/upload/12/clip.mp4"),
+        ("host", "/storage-data/uploaded/?filepath=upload/12/clip.mp4"),
+    ],
+)
 def test_root_relative_label_studio_media_redirects_to_label_studio(tmp_path: Path, listener: str, path: str) -> None:
-    """Task data such as `/static/samples/x.mp4` resolves against the preview page, as it does in Label Studio."""
+    """Task data such as `/data/...` or `/static/...` resolves against Label Studio instead of hitting 403."""
     requests: list[httpx.Request] = []
     client, server = _component_server(tmp_path, _component_upstream(requests))
     with client, server:
