@@ -14,9 +14,6 @@ if typing.TYPE_CHECKING:
     from .data_quality_agreement_confusion_matrix_stats_request_mode import (
         DataQualityAgreementConfusionMatrixStatsRequestMode,
     )
-    from .data_quality_agreement_over_time_stats_request_granularity import (
-        DataQualityAgreementOverTimeStatsRequestGranularity,
-    )
     from .finished_tasks_stats_response import FinishedTasksStatsResponse
     from .iaa_stats_response import IaaStatsResponse
     from .iaa_stats_response_common_tasks import IaaStatsResponseCommonTasks
@@ -64,7 +61,6 @@ _dynamic_imports: typing.Dict[str, str] = {
     "DataFiltersStatsResponseUserFilters": ".data_filters_stats_response_user_filters",
     "DataFiltersStatsResponseUserFiltersStatsItem": ".data_filters_stats_response_user_filters_stats_item",
     "DataQualityAgreementConfusionMatrixStatsRequestMode": ".data_quality_agreement_confusion_matrix_stats_request_mode",
-    "DataQualityAgreementOverTimeStatsRequestGranularity": ".data_quality_agreement_over_time_stats_request_granularity",
     "FinishedTasksStatsResponse": ".finished_tasks_stats_response",
     "IaaStatsResponse": ".iaa_stats_response",
     "IaaStatsResponseCommonTasks": ".iaa_stats_response_common_tasks",
@@ -128,7 +124,6 @@ __all__ = [
     "DataFiltersStatsResponseUserFilters",
     "DataFiltersStatsResponseUserFiltersStatsItem",
     "DataQualityAgreementConfusionMatrixStatsRequestMode",
-    "DataQualityAgreementOverTimeStatsRequestGranularity",
     "FinishedTasksStatsResponse",
     "IaaStatsResponse",
     "IaaStatsResponseCommonTasks",
