@@ -8,6 +8,7 @@ from ...core.request_options import RequestOptions
 from ...types.data_quality_agreement_confusion_matrix import DataQualityAgreementConfusionMatrix
 from ...types.data_quality_agreement_dimensions import DataQualityAgreementDimensions
 from ...types.data_quality_agreement_distribution import DataQualityAgreementDistribution
+from ...types.data_quality_agreement_over_time import DataQualityAgreementOverTime
 from ...types.label_distribution_counts_response import LabelDistributionCountsResponse
 from ...types.label_distribution_structure_response import LabelDistributionStructureResponse
 from ...types.user_simple import UserSimple
@@ -17,6 +18,9 @@ from .types.agreement_annotators_stats_response import AgreementAnnotatorsStatsR
 from .types.data_filters_stats_response import DataFiltersStatsResponse
 from .types.data_quality_agreement_confusion_matrix_stats_request_mode import (
     DataQualityAgreementConfusionMatrixStatsRequestMode,
+)
+from .types.data_quality_agreement_over_time_stats_request_granularity import (
+    DataQualityAgreementOverTimeStatsRequestGranularity,
 )
 from .types.finished_tasks_stats_response import FinishedTasksStatsResponse
 from .types.iaa_stats_response import IaaStatsResponse
@@ -178,6 +182,65 @@ class StatsClient:
         )
         """
         _response = self._raw_client.data_quality_agreement_distribution(id, request_options=request_options)
+        return _response.data
+
+    def data_quality_agreement_over_time(
+        self,
+        id: int,
+        *,
+        end: typing.Optional[dt.datetime] = None,
+        granularity: typing.Optional[DataQualityAgreementOverTimeStatsRequestGranularity] = None,
+        start: typing.Optional[dt.datetime] = None,
+        tz: typing.Optional[str] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> DataQualityAgreementOverTime:
+        """
+        <Card href="https://humansignal.com/goenterprise">
+                <img style="pointer-events: none; margin-left: 0px; margin-right: 0px;" src="https://docs.humansignal.com/images/badge.svg" alt="Label Studio Enterprise badge"/>
+                <p style="margin-top: 10px; font-size: 14px;">
+                    This endpoint is not available in Label Studio Community Edition. [Learn more about Label Studio Enterprise](https://humansignal.com/goenterprise)
+                </p>
+            </Card>
+        Returns bucketed overall and per-dimension agreement time series across tasks with at least two non-cancelled annotations. Tasks are placed into the time bucket of their latest non-cancelled annotation update (falling back to Task.updated_at). Empty buckets return null so charts can distinguish missing activity from 0% agreement.
+
+        Parameters
+        ----------
+        id : int
+
+        end : typing.Optional[dt.datetime]
+            End of date range (ISO-8601). Defaults to now.
+
+        granularity : typing.Optional[DataQualityAgreementOverTimeStatsRequestGranularity]
+            Bucket granularity; inferred from date range when omitted.
+
+        start : typing.Optional[dt.datetime]
+            Start of date range (ISO-8601). Defaults to 30 days before end.
+
+        tz : typing.Optional[str]
+            IANA timezone name for bucket boundaries (defaults to UTC).
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        DataQualityAgreementOverTime
+
+
+        Examples
+        --------
+        from label_studio_sdk import LabelStudio
+
+        client = LabelStudio(
+            api_key="YOUR_API_KEY",
+        )
+        client.projects.stats.data_quality_agreement_over_time(
+            id=1,
+        )
+        """
+        _response = self._raw_client.data_quality_agreement_over_time(
+            id, end=end, granularity=granularity, start=start, tz=tz, request_options=request_options
+        )
         return _response.data
 
     def model_version_annotator_agreement(
@@ -1429,6 +1492,73 @@ class AsyncStatsClient:
         asyncio.run(main())
         """
         _response = await self._raw_client.data_quality_agreement_distribution(id, request_options=request_options)
+        return _response.data
+
+    async def data_quality_agreement_over_time(
+        self,
+        id: int,
+        *,
+        end: typing.Optional[dt.datetime] = None,
+        granularity: typing.Optional[DataQualityAgreementOverTimeStatsRequestGranularity] = None,
+        start: typing.Optional[dt.datetime] = None,
+        tz: typing.Optional[str] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> DataQualityAgreementOverTime:
+        """
+        <Card href="https://humansignal.com/goenterprise">
+                <img style="pointer-events: none; margin-left: 0px; margin-right: 0px;" src="https://docs.humansignal.com/images/badge.svg" alt="Label Studio Enterprise badge"/>
+                <p style="margin-top: 10px; font-size: 14px;">
+                    This endpoint is not available in Label Studio Community Edition. [Learn more about Label Studio Enterprise](https://humansignal.com/goenterprise)
+                </p>
+            </Card>
+        Returns bucketed overall and per-dimension agreement time series across tasks with at least two non-cancelled annotations. Tasks are placed into the time bucket of their latest non-cancelled annotation update (falling back to Task.updated_at). Empty buckets return null so charts can distinguish missing activity from 0% agreement.
+
+        Parameters
+        ----------
+        id : int
+
+        end : typing.Optional[dt.datetime]
+            End of date range (ISO-8601). Defaults to now.
+
+        granularity : typing.Optional[DataQualityAgreementOverTimeStatsRequestGranularity]
+            Bucket granularity; inferred from date range when omitted.
+
+        start : typing.Optional[dt.datetime]
+            Start of date range (ISO-8601). Defaults to 30 days before end.
+
+        tz : typing.Optional[str]
+            IANA timezone name for bucket boundaries (defaults to UTC).
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        DataQualityAgreementOverTime
+
+
+        Examples
+        --------
+        import asyncio
+
+        from label_studio_sdk import AsyncLabelStudio
+
+        client = AsyncLabelStudio(
+            api_key="YOUR_API_KEY",
+        )
+
+
+        async def main() -> None:
+            await client.projects.stats.data_quality_agreement_over_time(
+                id=1,
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.data_quality_agreement_over_time(
+            id, end=end, granularity=granularity, start=start, tz=tz, request_options=request_options
+        )
         return _response.data
 
     async def model_version_annotator_agreement(

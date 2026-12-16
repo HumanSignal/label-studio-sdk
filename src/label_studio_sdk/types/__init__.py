@@ -73,6 +73,9 @@ if typing.TYPE_CHECKING:
     from .data_quality_agreement_confusion_matrix import DataQualityAgreementConfusionMatrix
     from .data_quality_agreement_dimensions import DataQualityAgreementDimensions
     from .data_quality_agreement_distribution import DataQualityAgreementDistribution
+    from .data_quality_agreement_over_time import DataQualityAgreementOverTime
+    from .data_quality_agreement_over_time_dimension import DataQualityAgreementOverTimeDimension
+    from .data_quality_agreement_over_time_series import DataQualityAgreementOverTimeSeries
     from .data_quality_confusion_pair import DataQualityConfusionPair
     from .databricks_export_storage import DatabricksExportStorage
     from .databricks_import_storage import DatabricksImportStorage
@@ -100,6 +103,7 @@ if typing.TYPE_CHECKING:
     from .gcswif_export_storage_request import GcswifExportStorageRequest
     from .gcswif_import_storage import GcswifImportStorage
     from .gcswif_import_storage_request import GcswifImportStorageRequest
+    from .granularity_enum import GranularityEnum
     from .hotkeys import Hotkeys
     from .import_api_request import ImportApiRequest
     from .inference_run_cost_estimate import InferenceRunCostEstimate
@@ -445,6 +449,9 @@ _dynamic_imports: typing.Dict[str, str] = {
     "DataQualityAgreementConfusionMatrix": ".data_quality_agreement_confusion_matrix",
     "DataQualityAgreementDimensions": ".data_quality_agreement_dimensions",
     "DataQualityAgreementDistribution": ".data_quality_agreement_distribution",
+    "DataQualityAgreementOverTime": ".data_quality_agreement_over_time",
+    "DataQualityAgreementOverTimeDimension": ".data_quality_agreement_over_time_dimension",
+    "DataQualityAgreementOverTimeSeries": ".data_quality_agreement_over_time_series",
     "DataQualityConfusionPair": ".data_quality_confusion_pair",
     "DatabricksExportStorage": ".databricks_export_storage",
     "DatabricksImportStorage": ".databricks_import_storage",
@@ -472,6 +479,7 @@ _dynamic_imports: typing.Dict[str, str] = {
     "GcswifExportStorageRequest": ".gcswif_export_storage_request",
     "GcswifImportStorage": ".gcswif_import_storage",
     "GcswifImportStorageRequest": ".gcswif_import_storage_request",
+    "GranularityEnum": ".granularity_enum",
     "Hotkeys": ".hotkeys",
     "ImportApiRequest": ".import_api_request",
     "InferenceRunCostEstimate": ".inference_run_cost_estimate",
@@ -817,6 +825,9 @@ __all__ = [
     "DataQualityAgreementConfusionMatrix",
     "DataQualityAgreementDimensions",
     "DataQualityAgreementDistribution",
+    "DataQualityAgreementOverTime",
+    "DataQualityAgreementOverTimeDimension",
+    "DataQualityAgreementOverTimeSeries",
     "DataQualityConfusionPair",
     "DatabricksExportStorage",
     "DatabricksImportStorage",
@@ -844,6 +855,7 @@ __all__ = [
     "GcswifExportStorageRequest",
     "GcswifImportStorage",
     "GcswifImportStorageRequest",
+    "GranularityEnum",
     "Hotkeys",
     "ImportApiRequest",
     "InferenceRunCostEstimate",

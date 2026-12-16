@@ -36268,7 +36268,7 @@ client.projects.roles.get(
 </details>
 
 ## Projects Stats
-<details><summary><code>client.projects.stats.<a href="src/label_studio_sdk/projects/stats/client.py#L56-L105">data_quality_agreement_confusion_matrix</a>(...) -> DataQualityAgreementConfusionMatrix</code></summary>
+<details><summary><code>client.projects.stats.<a href="src/label_studio_sdk/projects/stats/client.py#L60-L109">data_quality_agreement_confusion_matrix</a>(...) -> DataQualityAgreementConfusionMatrix</code></summary>
 <dl>
 <dd>
 
@@ -36363,7 +36363,7 @@ client.projects.stats.data_quality_agreement_confusion_matrix(
 </dl>
 </details>
 
-<details><summary><code>client.projects.stats.<a href="src/label_studio_sdk/projects/stats/client.py#L107-L143">data_quality_agreement_dimensions</a>(...) -> typing.List[DataQualityAgreementDimensions]</code></summary>
+<details><summary><code>client.projects.stats.<a href="src/label_studio_sdk/projects/stats/client.py#L111-L147">data_quality_agreement_dimensions</a>(...) -> typing.List[DataQualityAgreementDimensions]</code></summary>
 <dl>
 <dd>
 
@@ -36442,7 +36442,7 @@ client.projects.stats.data_quality_agreement_dimensions(
 </dl>
 </details>
 
-<details><summary><code>client.projects.stats.<a href="src/label_studio_sdk/projects/stats/client.py#L145-L181">data_quality_agreement_distribution</a>(...) -> DataQualityAgreementDistribution</code></summary>
+<details><summary><code>client.projects.stats.<a href="src/label_studio_sdk/projects/stats/client.py#L149-L185">data_quality_agreement_distribution</a>(...) -> DataQualityAgreementDistribution</code></summary>
 <dl>
 <dd>
 
@@ -36521,7 +36521,118 @@ client.projects.stats.data_quality_agreement_distribution(
 </dl>
 </details>
 
-<details><summary><code>client.projects.stats.<a href="src/label_studio_sdk/projects/stats/client.py#L183-L224">model_version_annotator_agreement</a>(...) -> ModelVersionAnnotatorAgreementStatsResponse</code></summary>
+<details><summary><code>client.projects.stats.<a href="src/label_studio_sdk/projects/stats/client.py#L187-L244">data_quality_agreement_over_time</a>(...) -> DataQualityAgreementOverTime</code></summary>
+<dl>
+<dd>
+
+#### 📝 Description
+
+<dl>
+<dd>
+
+<dl>
+<dd>
+
+<Card href="https://humansignal.com/goenterprise">
+        <img style="pointer-events: none; margin-left: 0px; margin-right: 0px;" src="https://docs.humansignal.com/images/badge.svg" alt="Label Studio Enterprise badge"/>
+        <p style="margin-top: 10px; font-size: 14px;">
+            This endpoint is not available in Label Studio Community Edition. [Learn more about Label Studio Enterprise](https://humansignal.com/goenterprise)
+        </p>
+    </Card>
+Returns bucketed overall and per-dimension agreement time series across tasks with at least two non-cancelled annotations. Tasks are placed into the time bucket of their latest non-cancelled annotation update (falling back to Task.updated_at). Empty buckets return null so charts can distinguish missing activity from 0% agreement.
+</dd>
+</dl>
+</dd>
+</dl>
+
+#### 🔌 Usage
+
+<dl>
+<dd>
+
+<dl>
+<dd>
+
+```python
+from label_studio_sdk import LabelStudio
+from label_studio_sdk.environment import LabelStudioEnvironment
+
+client = LabelStudio(
+    api_key="<value>",
+    environment=LabelStudioEnvironment.DEFAULT,
+)
+
+client.projects.stats.data_quality_agreement_over_time(
+    id=1,
+)
+
+```
+</dd>
+</dl>
+</dd>
+</dl>
+
+#### ⚙️ Parameters
+
+<dl>
+<dd>
+
+<dl>
+<dd>
+
+**id:** `int` 
+    
+</dd>
+</dl>
+
+<dl>
+<dd>
+
+**end:** `typing.Optional[datetime.datetime]` — End of date range (ISO-8601). Defaults to now.
+    
+</dd>
+</dl>
+
+<dl>
+<dd>
+
+**granularity:** `typing.Optional[DataQualityAgreementOverTimeStatsRequestGranularity]` — Bucket granularity; inferred from date range when omitted.
+    
+</dd>
+</dl>
+
+<dl>
+<dd>
+
+**start:** `typing.Optional[datetime.datetime]` — Start of date range (ISO-8601). Defaults to 30 days before end.
+    
+</dd>
+</dl>
+
+<dl>
+<dd>
+
+**tz:** `typing.Optional[str]` — IANA timezone name for bucket boundaries (defaults to UTC).
+    
+</dd>
+</dl>
+
+<dl>
+<dd>
+
+**request_options:** `typing.Optional[RequestOptions]` — Request-specific configuration.
+    
+</dd>
+</dl>
+</dd>
+</dl>
+
+
+</dd>
+</dl>
+</details>
+
+<details><summary><code>client.projects.stats.<a href="src/label_studio_sdk/projects/stats/client.py#L246-L287">model_version_annotator_agreement</a>(...) -> ModelVersionAnnotatorAgreementStatsResponse</code></summary>
 <dl>
 <dd>
 
@@ -36609,7 +36720,7 @@ client.projects.stats.model_version_annotator_agreement(
 </dl>
 </details>
 
-<details><summary><code>client.projects.stats.<a href="src/label_studio_sdk/projects/stats/client.py#L226-L275">model_version_ground_truth_agreement</a>(...) -> ModelVersionGroundTruthAgreementStatsResponse</code></summary>
+<details><summary><code>client.projects.stats.<a href="src/label_studio_sdk/projects/stats/client.py#L289-L338">model_version_ground_truth_agreement</a>(...) -> ModelVersionGroundTruthAgreementStatsResponse</code></summary>
 <dl>
 <dd>
 
@@ -36705,7 +36816,7 @@ client.projects.stats.model_version_ground_truth_agreement(
 </dl>
 </details>
 
-<details><summary><code>client.projects.stats.<a href="src/label_studio_sdk/projects/stats/client.py#L277-L326">model_version_prediction_agreement</a>(...) -> ModelVersionPredictionAgreementStatsResponse</code></summary>
+<details><summary><code>client.projects.stats.<a href="src/label_studio_sdk/projects/stats/client.py#L340-L389">model_version_prediction_agreement</a>(...) -> ModelVersionPredictionAgreementStatsResponse</code></summary>
 <dl>
 <dd>
 
@@ -36801,7 +36912,7 @@ client.projects.stats.model_version_prediction_agreement(
 </dl>
 </details>
 
-<details><summary><code>client.projects.stats.<a href="src/label_studio_sdk/projects/stats/client.py#L328-L385">iaa</a>(...) -> IaaStatsResponse</code></summary>
+<details><summary><code>client.projects.stats.<a href="src/label_studio_sdk/projects/stats/client.py#L391-L448">iaa</a>(...) -> IaaStatsResponse</code></summary>
 <dl>
 <dd>
 
@@ -36912,7 +37023,7 @@ client.projects.stats.iaa(
 </dl>
 </details>
 
-<details><summary><code>client.projects.stats.<a href="src/label_studio_sdk/projects/stats/client.py#L387-L437">users_ground_truth_agreement</a>(...) -> UsersGroundTruthAgreementStatsResponse</code></summary>
+<details><summary><code>client.projects.stats.<a href="src/label_studio_sdk/projects/stats/client.py#L450-L500">users_ground_truth_agreement</a>(...) -> UsersGroundTruthAgreementStatsResponse</code></summary>
 <dl>
 <dd>
 
@@ -37008,7 +37119,7 @@ client.projects.stats.users_ground_truth_agreement(
 </dl>
 </details>
 
-<details><summary><code>client.projects.stats.<a href="src/label_studio_sdk/projects/stats/client.py#L439-L478">agreement_annotator</a>(...) -> AgreementAnnotatorStatsResponse</code></summary>
+<details><summary><code>client.projects.stats.<a href="src/label_studio_sdk/projects/stats/client.py#L502-L541">agreement_annotator</a>(...) -> AgreementAnnotatorStatsResponse</code></summary>
 <dl>
 <dd>
 
@@ -37096,7 +37207,7 @@ client.projects.stats.agreement_annotator(
 </dl>
 </details>
 
-<details><summary><code>client.projects.stats.<a href="src/label_studio_sdk/projects/stats/client.py#L480-L520">agreement_annotators</a>(...) -> AgreementAnnotatorsStatsResponse</code></summary>
+<details><summary><code>client.projects.stats.<a href="src/label_studio_sdk/projects/stats/client.py#L543-L583">agreement_annotators</a>(...) -> AgreementAnnotatorsStatsResponse</code></summary>
 <dl>
 <dd>
 
@@ -37184,7 +37295,7 @@ client.projects.stats.agreement_annotators(
 </dl>
 </details>
 
-<details><summary><code>client.projects.stats.<a href="src/label_studio_sdk/projects/stats/client.py#L522-L558">data_filters</a>(...) -> DataFiltersStatsResponse</code></summary>
+<details><summary><code>client.projects.stats.<a href="src/label_studio_sdk/projects/stats/client.py#L585-L621">data_filters</a>(...) -> DataFiltersStatsResponse</code></summary>
 <dl>
 <dd>
 
@@ -37263,7 +37374,7 @@ client.projects.stats.data_filters(
 </dl>
 </details>
 
-<details><summary><code>client.projects.stats.<a href="src/label_studio_sdk/projects/stats/client.py#L560-L599">finished_tasks</a>(...) -> FinishedTasksStatsResponse</code></summary>
+<details><summary><code>client.projects.stats.<a href="src/label_studio_sdk/projects/stats/client.py#L623-L662">finished_tasks</a>(...) -> FinishedTasksStatsResponse</code></summary>
 <dl>
 <dd>
 
@@ -37350,7 +37461,7 @@ client.projects.stats.finished_tasks(
 </dl>
 </details>
 
-<details><summary><code>client.projects.stats.<a href="src/label_studio_sdk/projects/stats/client.py#L601-L659">label_distribution_counts</a>(...) -> LabelDistributionCountsResponse</code></summary>
+<details><summary><code>client.projects.stats.<a href="src/label_studio_sdk/projects/stats/client.py#L664-L722">label_distribution_counts</a>(...) -> LabelDistributionCountsResponse</code></summary>
 <dl>
 <dd>
 
@@ -37462,7 +37573,7 @@ client.projects.stats.label_distribution_counts(
 </dl>
 </details>
 
-<details><summary><code>client.projects.stats.<a href="src/label_studio_sdk/projects/stats/client.py#L661-L697">label_distribution_structure</a>(...) -> LabelDistributionStructureResponse</code></summary>
+<details><summary><code>client.projects.stats.<a href="src/label_studio_sdk/projects/stats/client.py#L724-L760">label_distribution_structure</a>(...) -> LabelDistributionStructureResponse</code></summary>
 <dl>
 <dd>
 
@@ -37541,7 +37652,7 @@ client.projects.stats.label_distribution_structure(
 </dl>
 </details>
 
-<details><summary><code>client.projects.stats.<a href="src/label_studio_sdk/projects/stats/client.py#L699-L733">lead_time</a>(...) -> LeadTimeStatsResponse</code></summary>
+<details><summary><code>client.projects.stats.<a href="src/label_studio_sdk/projects/stats/client.py#L762-L796">lead_time</a>(...) -> LeadTimeStatsResponse</code></summary>
 <dl>
 <dd>
 
@@ -37620,7 +37731,7 @@ client.projects.stats.lead_time(
 </dl>
 </details>
 
-<details><summary><code>client.projects.stats.<a href="src/label_studio_sdk/projects/stats/client.py#L735-L778">member_performance_participants</a>(...) -> typing.List[UserSimple]</code></summary>
+<details><summary><code>client.projects.stats.<a href="src/label_studio_sdk/projects/stats/client.py#L798-L841">member_performance_participants</a>(...) -> typing.List[UserSimple]</code></summary>
 <dl>
 <dd>
 
@@ -37707,7 +37818,7 @@ client.projects.stats.member_performance_participants(
 </dl>
 </details>
 
-<details><summary><code>client.projects.stats.<a href="src/label_studio_sdk/projects/stats/client.py#L780-L857">member_performance_rows</a>(...) -> MemberPerformanceRowsStatsResponse</code></summary>
+<details><summary><code>client.projects.stats.<a href="src/label_studio_sdk/projects/stats/client.py#L843-L920">member_performance_rows</a>(...) -> MemberPerformanceRowsStatsResponse</code></summary>
 <dl>
 <dd>
 
@@ -37842,7 +37953,7 @@ client.projects.stats.member_performance_rows(
 </dl>
 </details>
 
-<details><summary><code>client.projects.stats.<a href="src/label_studio_sdk/projects/stats/client.py#L859-L916">member_performance_summary</a>(...) -> MemberPerformanceSummaryStatsResponse</code></summary>
+<details><summary><code>client.projects.stats.<a href="src/label_studio_sdk/projects/stats/client.py#L922-L979">member_performance_summary</a>(...) -> MemberPerformanceSummaryStatsResponse</code></summary>
 <dl>
 <dd>
 
@@ -37953,7 +38064,7 @@ client.projects.stats.member_performance_summary(
 </dl>
 </details>
 
-<details><summary><code>client.projects.stats.<a href="src/label_studio_sdk/projects/stats/client.py#L918-L963">total_agreement</a>(...) -> typing.Optional[TotalAgreementStatsResponse]</code></summary>
+<details><summary><code>client.projects.stats.<a href="src/label_studio_sdk/projects/stats/client.py#L981-L1026">total_agreement</a>(...) -> typing.Optional[TotalAgreementStatsResponse]</code></summary>
 <dl>
 <dd>
 
@@ -38042,7 +38153,7 @@ client.projects.stats.total_agreement(
 </dl>
 </details>
 
-<details><summary><code>client.projects.stats.<a href="src/label_studio_sdk/projects/stats/client.py#L965-L1008">update_stats</a>(...) -> typing.Dict[str, typing.Any]</code></summary>
+<details><summary><code>client.projects.stats.<a href="src/label_studio_sdk/projects/stats/client.py#L1028-L1071">update_stats</a>(...) -> typing.Dict[str, typing.Any]</code></summary>
 <dl>
 <dd>
 
@@ -38129,7 +38240,7 @@ client.projects.stats.update_stats(
 </dl>
 </details>
 
-<details><summary><code>client.projects.stats.<a href="src/label_studio_sdk/projects/stats/client.py#L1010-L1060">users_prediction_agreement</a>(...) -> UsersPredictionAgreementStatsResponse</code></summary>
+<details><summary><code>client.projects.stats.<a href="src/label_studio_sdk/projects/stats/client.py#L1073-L1123">users_prediction_agreement</a>(...) -> UsersPredictionAgreementStatsResponse</code></summary>
 <dl>
 <dd>
 
@@ -38225,7 +38336,7 @@ client.projects.stats.users_prediction_agreement(
 </dl>
 </details>
 
-<details><summary><code>client.projects.stats.<a href="src/label_studio_sdk/projects/stats/client.py#L1062-L1112">users_review_score</a>(...) -> UsersReviewScoreStatsResponse</code></summary>
+<details><summary><code>client.projects.stats.<a href="src/label_studio_sdk/projects/stats/client.py#L1125-L1175">users_review_score</a>(...) -> UsersReviewScoreStatsResponse</code></summary>
 <dl>
 <dd>
 
@@ -38321,7 +38432,7 @@ client.projects.stats.users_review_score(
 </dl>
 </details>
 
-<details><summary><code>client.projects.stats.<a href="src/label_studio_sdk/projects/stats/client.py#L1114-L1163">user_prediction_agreement</a>(...) -> UserPredictionAgreementStatsResponse</code></summary>
+<details><summary><code>client.projects.stats.<a href="src/label_studio_sdk/projects/stats/client.py#L1177-L1226">user_prediction_agreement</a>(...) -> UserPredictionAgreementStatsResponse</code></summary>
 <dl>
 <dd>
 
@@ -38417,7 +38528,7 @@ client.projects.stats.user_prediction_agreement(
 </dl>
 </details>
 
-<details><summary><code>client.projects.stats.<a href="src/label_studio_sdk/projects/stats/client.py#L1165-L1214">user_review_score</a>(...) -> UserReviewScoreStatsResponse</code></summary>
+<details><summary><code>client.projects.stats.<a href="src/label_studio_sdk/projects/stats/client.py#L1228-L1277">user_review_score</a>(...) -> UserReviewScoreStatsResponse</code></summary>
 <dl>
 <dd>
 
@@ -38513,7 +38624,7 @@ client.projects.stats.user_review_score(
 </dl>
 </details>
 
-<details><summary><code>client.projects.stats.<a href="src/label_studio_sdk/projects/stats/client.py#L1216-L1265">user_ground_truth_agreement</a>(...) -> UserGroundTruthAgreementStatsResponse</code></summary>
+<details><summary><code>client.projects.stats.<a href="src/label_studio_sdk/projects/stats/client.py#L1279-L1328">user_ground_truth_agreement</a>(...) -> UserGroundTruthAgreementStatsResponse</code></summary>
 <dl>
 <dd>
 
