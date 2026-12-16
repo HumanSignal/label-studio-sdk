@@ -499,6 +499,47 @@ function checkUndefinedComponents(compiledBody) {
 // (port of interface-utils.ts:generateMockLlmOutput / outputToLsRegions /
 // validateOutputSchemaConsistency)
 
+/**
+ * Leave out of a mock a dependsOn follow-up its parent's mock value doesn't ask: the parent is not in the mock, or
+ * its value (a choice, the one item of a label array, a number, a boolean as "True"/"False") is not one of the follow-up's triggers. The server
+ * refuses an answer to a question that is not asked. A trigger that can't be compared (a label key that is not one of
+ * the parent's options) keeps the follow-up.
+ */
+function withoutUnaskedFollowUps(properties, mock) {
+  const integer = /^(0|-?[1-9][0-9]*)$/;
+  const token = (value) => (typeof value === "boolean" ? (value ? "True" : "False") : String(value));
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const key of Object.keys(mock)) {
+      const dep = properties[key]?.dependsOn;
+      if (!dep || typeof dep !== "object" || typeof dep.field !== "string") continue;
+      if (!(dep.field in mock)) {
+        delete mock[key];
+        changed = true;
+        continue;
+      }
+      if (dep.any === true) continue;
+      const keys = (Array.isArray(dep.paramKey) ? dep.paramKey : [dep.paramKey]).map(token);
+      const parentValue = mock[dep.field];
+      const parentDef = properties[dep.field] ?? {};
+      const options = Array.isArray(parentDef.enum) ? parentDef.enum : parentDef.items?.enum;
+      const picked = Array.isArray(parentValue) ? parentValue.map(token) : [token(parentValue)];
+      const comparable =
+        typeof parentValue === "number"
+          ? keys.every((k) => integer.test(k))
+          : typeof parentValue === "boolean"
+            ? keys.every((k) => k === "True" || k === "False")
+            : Array.isArray(options) && keys.every((k) => options.map(token).includes(k));
+      if (comparable && !picked.some((value) => keys.includes(value))) {
+        delete mock[key];
+        changed = true;
+      }
+    }
+  }
+  return mock;
+}
+
 function generateMockLlmOutput(outputSchema) {
   const properties = outputSchema?.properties;
   if (!properties) return {};
@@ -527,7 +568,7 @@ function generateMockLlmOutput(outputSchema) {
       mock[key] = "sample text";
     }
   }
-  return mock;
+  return withoutUnaskedFollowUps(properties, mock);
 }
 
 function inferCandidateToNames(mod, source) {
