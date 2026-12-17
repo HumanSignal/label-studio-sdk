@@ -571,14 +571,14 @@ markers = {main = "platform_system == \"Windows\"", dev = "sys_platform == \"win
 
 [[package]]
 name = "datamodel-code-generator"
-version = "0.112.0"
+version = "0.113.0"
 description = "Datamodel Code Generator"
 optional = false
 python-versions = ">=3.11"
 groups = ["main"]
 files = [
-    {file = "datamodel_code_generator-0.112.0-py3-none-any.whl", hash = "sha256:a2871d3c2bfa90a37a1bfe75c8dc1376524ad4540e3f0b66979fbe6ae3bb44fc"},
-    {file = "datamodel_code_generator-0.112.0.tar.gz", hash = "sha256:f4811328f5d4de970bbbe40729252c6094648e76692faa86ed21ebc162c0ce42"},
+    {file = "datamodel_code_generator-0.113.0-py3-none-any.whl", hash = "sha256:4cadf9494a88308b2ab7c28a38c5a43f4f629a1359a8c1cb627de2728df8c672"},
+    {file = "datamodel_code_generator-0.113.0.tar.gz", hash = "sha256:d3845e333e52d0a6eb0531704756f719411b4317c766ea8c03e8d8d028dadfd7"},
 ]
 
 [package.dependencies]
@@ -3092,14 +3092,14 @@ shellingham = ">=1.3.0"
 
 [[package]]
 name = "types-python-dateutil"
-version = "2.9.0.20261216"
+version = "2.9.0.20261217"
 description = "Typing stubs for python-dateutil"
 optional = false
 python-versions = ">=3.10"
 groups = ["dev"]
 files = [
-    {file = "types_python_dateutil-2.9.0.20261216-py3-none-any.whl", hash = "sha256:d6a32cc3f2feb596b13f6fef949936b31f366d616ea39cd4d7449c49342864f1"},
-    {file = "types_python_dateutil-2.9.0.20261216.tar.gz", hash = "sha256:6590549f295f8211ac2c0f81a71c803f4da28f3eba1a46e97b517d28305f9227"},
+    {file = "types_python_dateutil-2.9.0.20261217-py3-none-any.whl", hash = "sha256:248f55f1e513cef8290e89899335a951ec08a135c634843b84807bb64c486c95"},
+    {file = "types_python_dateutil-2.9.0.20261217.tar.gz", hash = "sha256:43618d75843c6ef0fc49ff4456bcedec448f1ff8057bbf014faa5a39f965e5dd"},
 ]
 
 [[package]]

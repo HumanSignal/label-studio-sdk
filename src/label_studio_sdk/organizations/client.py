@@ -21,6 +21,7 @@ if typing.TYPE_CHECKING:
     from .member_tags.client import AsyncMemberTagsClient, MemberTagsClient
     from .members.client import AsyncMembersClient, MembersClient
     from .permissions.client import AsyncPermissionsClient, PermissionsClient
+    from .service_accounts.client import AsyncServiceAccountsClient, ServiceAccountsClient
 # this is used as the default value for optional parameters
 OMIT = typing.cast(typing.Any, ...)
 
@@ -33,6 +34,7 @@ class OrganizationsClient:
         self._member_tags: typing.Optional[MemberTagsClient] = None
         self._members: typing.Optional[MembersClient] = None
         self._permissions: typing.Optional[PermissionsClient] = None
+        self._service_accounts: typing.Optional[ServiceAccountsClient] = None
 
     @property
     def with_raw_response(self) -> RawOrganizationsClient:
@@ -398,6 +400,14 @@ class OrganizationsClient:
             self._permissions = PermissionsClient(client_wrapper=self._client_wrapper)
         return self._permissions
 
+    @property
+    def service_accounts(self):
+        if self._service_accounts is None:
+            from .service_accounts.client import ServiceAccountsClient  # noqa: E402
+
+            self._service_accounts = ServiceAccountsClient(client_wrapper=self._client_wrapper)
+        return self._service_accounts
+
 
 class AsyncOrganizationsClient:
     def __init__(self, *, client_wrapper: AsyncClientWrapper):
@@ -407,6 +417,7 @@ class AsyncOrganizationsClient:
         self._member_tags: typing.Optional[AsyncMemberTagsClient] = None
         self._members: typing.Optional[AsyncMembersClient] = None
         self._permissions: typing.Optional[AsyncPermissionsClient] = None
+        self._service_accounts: typing.Optional[AsyncServiceAccountsClient] = None
 
     @property
     def with_raw_response(self) -> AsyncRawOrganizationsClient:
@@ -829,3 +840,11 @@ class AsyncOrganizationsClient:
 
             self._permissions = AsyncPermissionsClient(client_wrapper=self._client_wrapper)
         return self._permissions
+
+    @property
+    def service_accounts(self):
+        if self._service_accounts is None:
+            from .service_accounts.client import AsyncServiceAccountsClient  # noqa: E402
+
+            self._service_accounts = AsyncServiceAccountsClient(client_wrapper=self._client_wrapper)
+        return self._service_accounts

@@ -6,7 +6,7 @@ import typing
 from importlib import import_module
 
 if typing.TYPE_CHECKING:
-    from . import invites, member_tags, members, permissions
+    from . import invites, member_tags, members, permissions, service_accounts
     from .member_tags import AssignMemberTagsResponse, ImportMemberTagsResponse
 _dynamic_imports: typing.Dict[str, str] = {
     "AssignMemberTagsResponse": ".member_tags",
@@ -15,6 +15,7 @@ _dynamic_imports: typing.Dict[str, str] = {
     "member_tags": ".member_tags",
     "members": ".members",
     "permissions": ".permissions",
+    "service_accounts": ".service_accounts",
 }
 
 
@@ -39,4 +40,12 @@ def __dir__():
     return sorted(lazy_attrs)
 
 
-__all__ = ["AssignMemberTagsResponse", "ImportMemberTagsResponse", "invites", "member_tags", "members", "permissions"]
+__all__ = [
+    "AssignMemberTagsResponse",
+    "ImportMemberTagsResponse",
+    "invites",
+    "member_tags",
+    "members",
+    "permissions",
+    "service_accounts",
+]

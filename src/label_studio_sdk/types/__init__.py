@@ -335,6 +335,9 @@ if typing.TYPE_CHECKING:
     from .serialization_option_request import SerializationOptionRequest
     from .serialization_options import SerializationOptions
     from .serialization_options_request import SerializationOptionsRequest
+    from .service_account_created import ServiceAccountCreated
+    from .service_account_role_enum import ServiceAccountRoleEnum
+    from .service_account_token_reset import ServiceAccountTokenReset
     from .session_timeout_policy import SessionTimeoutPolicy
     from .simple_organization_member_tag import SimpleOrganizationMemberTag
     from .skill_name_enum import SkillNameEnum
@@ -683,6 +686,9 @@ _dynamic_imports: typing.Dict[str, str] = {
     "SerializationOptionRequest": ".serialization_option_request",
     "SerializationOptions": ".serialization_options",
     "SerializationOptionsRequest": ".serialization_options_request",
+    "ServiceAccountCreated": ".service_account_created",
+    "ServiceAccountRoleEnum": ".service_account_role_enum",
+    "ServiceAccountTokenReset": ".service_account_token_reset",
     "SessionTimeoutPolicy": ".session_timeout_policy",
     "SimpleOrganizationMemberTag": ".simple_organization_member_tag",
     "SkillNameEnum": ".skill_name_enum",
@@ -1055,6 +1061,9 @@ __all__ = [
     "SerializationOptionRequest",
     "SerializationOptions",
     "SerializationOptionsRequest",
+    "ServiceAccountCreated",
+    "ServiceAccountRoleEnum",
+    "ServiceAccountTokenReset",
     "SessionTimeoutPolicy",
     "SimpleOrganizationMemberTag",
     "SkillNameEnum",

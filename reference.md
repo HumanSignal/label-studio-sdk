@@ -8543,7 +8543,7 @@ client.interfaces.update_version_description(
 </details>
 
 ## Organizations
-<details><summary><code>client.organizations.<a href="src/label_studio_sdk/organizations/client.py#L48-L72">reset_token</a>() -> OrganizationInvite</code></summary>
+<details><summary><code>client.organizations.<a href="src/label_studio_sdk/organizations/client.py#L50-L74">reset_token</a>() -> OrganizationInvite</code></summary>
 <dl>
 <dd>
 
@@ -8606,7 +8606,7 @@ client.organizations.reset_token()
 </dl>
 </details>
 
-<details><summary><code>client.organizations.<a href="src/label_studio_sdk/organizations/client.py#L74-L105">list</a>(...) -> typing.List[OrganizationId]</code></summary>
+<details><summary><code>client.organizations.<a href="src/label_studio_sdk/organizations/client.py#L76-L107">list</a>(...) -> typing.List[OrganizationId]</code></summary>
 <dl>
 <dd>
 
@@ -8679,7 +8679,7 @@ client.organizations.list()
 </dl>
 </details>
 
-<details><summary><code>client.organizations.<a href="src/label_studio_sdk/organizations/client.py#L107-L135">get</a>(...) -> LseOrganization</code></summary>
+<details><summary><code>client.organizations.<a href="src/label_studio_sdk/organizations/client.py#L109-L137">get</a>(...) -> LseOrganization</code></summary>
 <dl>
 <dd>
 
@@ -8752,7 +8752,7 @@ client.organizations.get(
 </dl>
 </details>
 
-<details><summary><code>client.organizations.<a href="src/label_studio_sdk/organizations/client.py#L137-L242">update</a>(...) -> LseOrganization</code></summary>
+<details><summary><code>client.organizations.<a href="src/label_studio_sdk/organizations/client.py#L139-L244">update</a>(...) -> LseOrganization</code></summary>
 <dl>
 <dd>
 
@@ -8935,7 +8935,7 @@ client.organizations.update(
 </dl>
 </details>
 
-<details><summary><code>client.organizations.<a href="src/label_studio_sdk/organizations/client.py#L244-L279">api_organizations_memberships_filter_options_membership_list</a>(...) -> typing.List[OrganizationMemberMembershipOption]</code></summary>
+<details><summary><code>client.organizations.<a href="src/label_studio_sdk/organizations/client.py#L246-L281">api_organizations_memberships_filter_options_membership_list</a>(...) -> typing.List[OrganizationMemberMembershipOption]</code></summary>
 <dl>
 <dd>
 
@@ -9016,7 +9016,7 @@ client.organizations.api_organizations_memberships_filter_options_membership_lis
 </dl>
 </details>
 
-<details><summary><code>client.organizations.<a href="src/label_studio_sdk/organizations/client.py#L281-L316">api_organizations_memberships_filter_options_skills_list</a>(...) -> typing.List[OrganizationMemberSkillsOption]</code></summary>
+<details><summary><code>client.organizations.<a href="src/label_studio_sdk/organizations/client.py#L283-L318">api_organizations_memberships_filter_options_skills_list</a>(...) -> typing.List[OrganizationMemberSkillsOption]</code></summary>
 <dl>
 <dd>
 
@@ -9097,7 +9097,7 @@ client.organizations.api_organizations_memberships_filter_options_skills_list(
 </dl>
 </details>
 
-<details><summary><code>client.organizations.<a href="src/label_studio_sdk/organizations/client.py#L318-L367">update_default_role</a>(...) -> DefaultRole</code></summary>
+<details><summary><code>client.organizations.<a href="src/label_studio_sdk/organizations/client.py#L320-L369">update_default_role</a>(...) -> DefaultRole</code></summary>
 <dl>
 <dd>
 
@@ -35720,6 +35720,223 @@ client.organizations.permissions.update(
 <dd>
 
 **roles:** `typing.Optional[typing.List[OrganizationRoleEnum]]` — Organization roles
+    
+</dd>
+</dl>
+
+<dl>
+<dd>
+
+**request_options:** `typing.Optional[RequestOptions]` — Request-specific configuration.
+    
+</dd>
+</dl>
+</dd>
+</dl>
+
+
+</dd>
+</dl>
+</details>
+
+## Organizations ServiceAccounts
+<details><summary><code>client.organizations.service_accounts.<a href="src/label_studio_sdk/organizations/service_accounts/client.py#L31-L107">create</a>(...) -> ServiceAccountCreated</code></summary>
+<dl>
+<dd>
+
+#### 📝 Description
+
+<dl>
+<dd>
+
+<dl>
+<dd>
+
+<Card href="https://humansignal.com/goenterprise">
+        <img style="pointer-events: none; margin-left: 0px; margin-right: 0px;" src="https://docs.humansignal.com/images/badge.svg" alt="Label Studio Enterprise badge"/>
+        <p style="margin-top: 10px; font-size: 14px;">
+            This endpoint is not available in Label Studio Community Edition. [Learn more about Label Studio Enterprise](https://humansignal.com/goenterprise)
+        </p>
+    </Card>
+Create a service account in an organization. A service account has API access only and cannot log in to the app. Requires the Owner or Administrator role, and the caller must be allowed to assign the requested role. A service account cannot create other service accounts.
+
+Service accounts with the Manager, Reviewer or Annotator role only reach the workspaces and projects they are members of: pass `workspace_ids` and `project_ids`, or add the account as a member later. IDs that do not exist in the organization are ignored.
+
+The number of service accounts is limited by the license (1 by default). In Label Studio Enterprise Cloud the limit applies to the organization; on-prem it applies to the whole deployment.
+
+The response carries two credentials. `token` is the long-lived personal access token: it is returned only in this response, so store it securely. `access_token` is a short-lived token to send as `Authorization: Bearer <access_token>`. When it expires, get a new one by posting the personal access token as `refresh` to `/api/token/refresh/`.
+</dd>
+</dl>
+</dd>
+</dl>
+
+#### 🔌 Usage
+
+<dl>
+<dd>
+
+<dl>
+<dd>
+
+```python
+from label_studio_sdk import LabelStudio
+from label_studio_sdk.environment import LabelStudioEnvironment
+
+client = LabelStudio(
+    api_key="<value>",
+    environment=LabelStudioEnvironment.DEFAULT,
+)
+
+client.organizations.service_accounts.create(
+    id=1,
+    name="name",
+    role="AD",
+)
+
+```
+</dd>
+</dl>
+</dd>
+</dl>
+
+#### ⚙️ Parameters
+
+<dl>
+<dd>
+
+<dl>
+<dd>
+
+**id:** `int` — A unique integer value identifying this organization.
+    
+</dd>
+</dl>
+
+<dl>
+<dd>
+
+**name:** `str` — Display name for the service account
+    
+</dd>
+</dl>
+
+<dl>
+<dd>
+
+**role:** `ServiceAccountRoleEnum` 
+
+Organization role
+
+* `AD` - Administrator
+* `MA` - Manager
+* `RE` - Reviewer
+* `AN` - Annotator
+    
+</dd>
+</dl>
+
+<dl>
+<dd>
+
+**project_ids:** `typing.Optional[typing.List[int]]` — Project IDs to grant access to
+    
+</dd>
+</dl>
+
+<dl>
+<dd>
+
+**workspace_ids:** `typing.Optional[typing.List[int]]` — Workspace IDs to grant access to
+    
+</dd>
+</dl>
+
+<dl>
+<dd>
+
+**request_options:** `typing.Optional[RequestOptions]` — Request-specific configuration.
+    
+</dd>
+</dl>
+</dd>
+</dl>
+
+
+</dd>
+</dl>
+</details>
+
+<details><summary><code>client.organizations.service_accounts.<a href="src/label_studio_sdk/organizations/service_accounts/client.py#L109-L152">reset_token</a>(...) -> ServiceAccountTokenReset</code></summary>
+<dl>
+<dd>
+
+#### 📝 Description
+
+<dl>
+<dd>
+
+<dl>
+<dd>
+
+<Card href="https://humansignal.com/goenterprise">
+        <img style="pointer-events: none; margin-left: 0px; margin-right: 0px;" src="https://docs.humansignal.com/images/badge.svg" alt="Label Studio Enterprise badge"/>
+        <p style="margin-top: 10px; font-size: 14px;">
+            This endpoint is not available in Label Studio Community Edition. [Learn more about Label Studio Enterprise](https://humansignal.com/goenterprise)
+        </p>
+    </Card>
+Revoke every token of a service account and issue a new one. Requires the Owner or Administrator role. A service account cannot reset service account tokens, its own included: to rotate its own token, a service account uses `/api/token/rotate/`. An access token issued before the reset can keep working until it expires, a few minutes at most.
+
+The response carries two credentials. `token` is the long-lived personal access token: it is returned only in this response, so store it securely. `access_token` is a short-lived token to send as `Authorization: Bearer <access_token>`. When it expires, get a new one by posting the personal access token as `refresh` to `/api/token/refresh/`.
+</dd>
+</dl>
+</dd>
+</dl>
+
+#### 🔌 Usage
+
+<dl>
+<dd>
+
+<dl>
+<dd>
+
+```python
+from label_studio_sdk import LabelStudio
+from label_studio_sdk.environment import LabelStudioEnvironment
+
+client = LabelStudio(
+    api_key="<value>",
+    environment=LabelStudioEnvironment.DEFAULT,
+)
+
+client.organizations.service_accounts.reset_token(
+    id=1,
+    user_pk=1,
+)
+
+```
+</dd>
+</dl>
+</dd>
+</dl>
+
+#### ⚙️ Parameters
+
+<dl>
+<dd>
+
+<dl>
+<dd>
+
+**id:** `int` — A unique integer value identifying this organization.
+    
+</dd>
+</dl>
+
+<dl>
+<dd>
+
+**user_pk:** `int` — User ID of the service account, the `id` returned when it was created.
     
 </dd>
 </dl>
