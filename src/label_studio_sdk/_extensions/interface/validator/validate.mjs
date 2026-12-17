@@ -359,7 +359,7 @@ function validate(source, options = {}) {
       ...runExtendedModuleChecks(mod, source, { interfaceComponentsAvailable: true }),
     ];
     for (const issue of moduleIssues) {
-      const entry = { stage: LEGACY_MODULE_CHECK_STAGES[issue.code] ?? issue.code, message: issue.message };
+      const entry = { stage: LEGACY_MODULE_CHECK_STAGES[issue.code] ?? issue.code, code: issue.code, message: issue.message };
       (issue.severity === "error" ? errors : warnings).push(entry);
     }
 
@@ -367,7 +367,8 @@ function validate(source, options = {}) {
     // `interface-validation.mjs` is generated from the same module Save runs (build-interface-validation.mjs), so
     // both report the same issues with the same severities.
     for (const issue of runStaticSourceChecks(source, { outputSchema: metadata.hasOutputSchema ? mod.outputSchema : undefined })) {
-      const entry = { stage: LEGACY_STATIC_CHECK_STAGES[issue.code] ?? issue.code, message: issue.message };
+      // `code` is the issue code web Save reports for the same check (FIT-4014); `stage` keeps the pre-FIT-4014 name.
+      const entry = { stage: LEGACY_STATIC_CHECK_STAGES[issue.code] ?? issue.code, code: issue.code, message: issue.message };
       (issue.severity === "error" ? errors : warnings).push(entry);
     }
 
