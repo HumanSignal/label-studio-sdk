@@ -216,6 +216,9 @@ function Screen({
     onValidationChange({ valid: messages.length === 0, errors: messages });
   }, [answerValues, onValidationChange]);
 
+  // Save and `interface validate` reject edits that ignore region.locked (shell_state_guard_missing).
+  const isLocked = (id) => (regions || []).some((r) => r && r.id === id && r.locked);
+
   const handleAnswersChange = (nextValues) => {
     if (readOnly) return;
     for (const field of ANSWER_FIELDS) {
@@ -223,6 +226,7 @@ function Screen({
       const existing = (regions || []).find((r) => r.id === id);
       const val = nextValues ? nextValues[field.name] : undefined;
       const isEmpty = val === undefined || val === null || val === "" || (Array.isArray(val) && val.length === 0);
+      if (existing && existing.locked) continue;
       if (isEmpty) {
         if (existing) deleteRegion(id);
       } else if (existing) {
@@ -249,8 +253,8 @@ function Screen({
         selectedRegionIds={selectedRegionIds}
         readOnly={readOnly}
         onAddRegion={(region) => addRegion(region)}
-        onUpdateRegion={(id, patch) => updateRegion(id, patch)}
-        onDeleteRegion={(id) => deleteRegion(id)}
+        onUpdateRegion={(id, patch) => !isLocked(id) && updateRegion(id, patch)}
+        onDeleteRegion={(id) => !isLocked(id) && deleteRegion(id)}
         onSelectRegion={(id, opts) => selectRegion(id, opts)}
       />
       <AnswerForm

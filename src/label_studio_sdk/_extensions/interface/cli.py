@@ -43,6 +43,7 @@ VALIDATOR_ASSETS = (
     "package.json",
     "package-lock.json",
     "interface-components-shim.mjs",
+    "interface-validation.mjs",
     "screen-ds-lint.mjs",
     "validate.mjs",
     "scenario-runner.mjs",

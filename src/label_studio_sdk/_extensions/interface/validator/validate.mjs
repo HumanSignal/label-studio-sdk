@@ -15,6 +15,7 @@
 //   5. missing exports  — warn for missing getResults / parseResults / outputSchema / paramsSchema
 //   6. round-trip       — getResults/parseResults run without throwing on stub input
 //   7. consistency      — outputSchema → mock LLM → parseResults round-trip
+//   7a2. static source  — the checks web Save runs, from the shared generated interface-validation.mjs (FIT-4014)
 //
 // Layer 8 (actual render) is intentionally skipped — that requires React + DOM
 // and is covered interactively by the playground.
@@ -27,18 +28,16 @@ import { readFileSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { transform } from "sucrase";
 import { loadHostInterfaceComponentsSync } from "./interface-components-shim.mjs";
+import { runStaticSourceChecks } from "./interface-validation.mjs";
 
 const SAME_RESULT_OBJECT_UNIT = String.raw`(?:(?!from_name\s*:)(?:\{(?:[^{}]|\{[^{}]*\})*\}|[^{}]))`;
 const RESULT_TYPE_LITERAL = String.raw`\btype\s*:\s*["']([^"']+)["']`;
-const PAN_CLAMP_HELPER_RE =
-  /\b(?:clamp|bound|constrain|limit)(?:Image)?(?:Pan|PanOffset|PanPos|PanPosition|PanXY|Offset|Translate|Translation|View|ViewPan|Viewport|ViewportPan|Axis)\s*\(/i;
-const GENERIC_CLAMP_CALL_RE = /\bclamp\s*\(/;
-const DEDICATED_PAN_SETTER_RE =
-  /\bset(?:Image|Canvas|View|Viewport)?Pan(?:Offset|Pos|Position|XY|X|Y)?\s*\(/g;
-const GENERIC_VIEW_SETTER_RE =
-  /\bset(?:View|ViewState|Transform|Offset|Translate|Translation)\s*\(/g;
-const PAN_DELTA_TOKEN_RE =
-  /\b(?:clientX|clientY|movementX|movementY|pageX|pageY|dx|dy|deltaX|deltaY|originX|originY|startX|startY|lastX|lastY)\b/;
+// Stage names `interface validate` reported before FIT-4014 moved these checks to the shared module; kept so existing
+// scripts that filter on them keep working. Every other shared check reports its web Save issue code as the stage.
+const LEGACY_STATIC_CHECK_STAGES = {
+  image_pan_unbounded: "pan-bounds",
+  local_state_annotation_persistence: "persistence",
+};
 
 const filePath = process.argv[2];
 const extraArgs = process.argv.slice(3);
@@ -421,16 +420,12 @@ function validate(source, options = {}) {
       errors.push({ stage: "consistency", message });
     }
 
-    // ── layer 7a2: hand-rolled image panning must stay bounded inside canvas ──
-    const panBounds = validateImagePanBounds(source);
-    if (!panBounds.ok && panBounds.error) {
-      errors.push({ stage: "pan-bounds", message: panBounds.error });
-    }
-
-    // ── layer 7a3: annotation state must reach the editor shell (port of interface-utils.ts) ──
-    const persistence = validatePersistentAnnotationState(source, { hasOutputSchema: metadata.hasOutputSchema });
-    if (!persistence.ok && persistence.error) {
-      errors.push({ stage: "persistence", message: persistence.error });
+    // ── layer 7a2: static source checks, shared with web Save (FIT-4014) ──
+    // `interface-validation.mjs` is generated from the same module Save runs (build-interface-validation.mjs), so
+    // both report the same issues with the same severities.
+    for (const issue of runStaticSourceChecks(source, { outputSchema: metadata.hasOutputSchema ? mod.outputSchema : undefined })) {
+      const entry = { stage: LEGACY_STATIC_CHECK_STAGES[issue.code] ?? issue.code, message: issue.message };
+      (issue.severity === "error" ? errors : warnings).push(entry);
     }
 
     // ── layer 7b: sibling task.json schema & envelope sanity ─────────────
@@ -1880,273 +1875,4 @@ function runSafe(fn, onError) {
     onError(e instanceof Error ? e : new Error(String(e)));
     return undefined;
   }
-}
-
-// ── bounded image panning check (FIT-3939 / FIT-3970) ──────────────────
-function stripCommentsAndQuotedStrings(source) {
-  let out = "";
-  const len = source.length;
-  for (let i = 0; i < len; i += 1) {
-    const ch = source[i];
-    const next = source[i + 1];
-    if (ch === "/" && next === "/") {
-      out += "  ";
-      i += 1;
-      while (i + 1 < len && source[i + 1] !== "\n") {
-        out += " ";
-        i += 1;
-      }
-      continue;
-    }
-    if (ch === "/" && next === "*") {
-      out += "  ";
-      i += 1;
-      while (i + 1 < len) {
-        i += 1;
-        if (source[i] === "*" && source[i + 1] === "/") {
-          out += "  ";
-          i += 1;
-          break;
-        }
-        out += source[i] === "\n" ? "\n" : " ";
-      }
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      out += ch;
-      while (i + 1 < len) {
-        i += 1;
-        if (source[i] === "\\") {
-          out += "  ";
-          i += 1;
-          continue;
-        }
-        if (source[i] === ch) {
-          out += ch;
-          break;
-        }
-        out += source[i] === "\n" ? "\n" : " ";
-      }
-      continue;
-    }
-    out += ch;
-  }
-  return out;
-}
-
-function extractBalancedSegment(code, openIdx, openChar, closeChar) {
-  if (openIdx < 0 || code[openIdx] !== openChar) return null;
-  let depth = 0;
-  for (let i = openIdx; i < code.length; i += 1) {
-    const ch = code[i];
-    if (ch === openChar) depth += 1;
-    else if (ch === closeChar) {
-      depth -= 1;
-      if (depth === 0) return { inner: code.slice(openIdx + 1, i), end: i };
-    }
-  }
-  return null;
-}
-
-function countTopLevelCallArgs(argsText) {
-  const trimmed = argsText.trim();
-  if (!trimmed) return 0;
-  let count = 1;
-  let paren = 0;
-  let brace = 0;
-  let bracket = 0;
-  for (let i = 0; i < trimmed.length; i += 1) {
-    const ch = trimmed[i];
-    if (ch === "(") paren += 1;
-    else if (ch === ")") paren -= 1;
-    else if (ch === "{") brace += 1;
-    else if (ch === "}") brace -= 1;
-    else if (ch === "[") bracket += 1;
-    else if (ch === "]") bracket -= 1;
-    else if (ch === "," && paren === 0 && brace === 0 && bracket === 0) count += 1;
-  }
-  return count;
-}
-
-function hasMinAndMaxClamp(text) {
-  return /\bMath\.min\s*\(/.test(text) && /\bMath\.max\s*\(/.test(text);
-}
-
-function enclosingContextBefore(code, index) {
-  const start = Math.max(0, index - 500);
-  const windowText = code.slice(start, index);
-  // Trim to the enclosing function/arrow header if present so unrelated code above doesn't leak in.
-  const lines = windowText.split("\n");
-  return lines.slice(-14).join("\n");
-}
-
-function isZeroOrResetPanArgs(argsText) {
-  const compact = argsText.replace(/\s+/g, "");
-  return /^\{\s*(?:x:0,y:0|y:0,x:0)\s*\}$/.test(compact) || compact === "0" || compact === "FIT_VIEW";
-}
-
-// Port of interface-utils.ts:validatePersistentAnnotationState (FIT-4000). Keep the regexes identical so
-// `interface validate` and Save in Create Interface give the same verdict. Declared inside the function:
-// main() runs at module load, before module-level consts below it are initialised.
-function validatePersistentAnnotationState(source, options = {}) {
-  const SHELL_MUTATION_NAMES =
-    "addRegion|updateRegion|updateRegions|deleteRegion|deleteRegions|applyRegionTransaction|addRelation|updateRelation|deleteRelation";
-  const SHELL_MUTATION_CALL_RE = new RegExp(String.raw`\b(?:props\.)?(?:${SHELL_MUTATION_NAMES})\s*(?:\?\.)?\s*\(`);
-  const SHELL_MUTATION_FALLBACK_CALL_RE = new RegExp(String.raw`\(\s*(?:props\.)?(?:${SHELL_MUTATION_NAMES})\s*\|\|`);
-  // JSX prop (addRegion={props.addRegion}) or object property spread onto a component (wire(): onAddRegion: props.addRegion).
-  const SHELL_MUTATION_PASSED_AS_PROP_RE = new RegExp(
-    String.raw`(?:=\s*\{\s*|\b[A-Za-z_$][\w$]*\s*:\s*)(?:props\.)?(?:${SHELL_MUTATION_NAMES})(?=\s*[,}\n])`,
-  );
-  if (!options.hasOutputSchema) return { ok: true, skipped: true };
-  if (!/\b(?:React\.)?useState\s*\(/.test(source)) return { ok: true, skipped: true };
-  const hasInteractiveHandler =
-    /\bon(?:Click|Change|Input|MouseDown|MouseUp|PointerDown|PointerUp|KeyDown|KeyUp|Submit)\s*=/.test(source) ||
-    /\baddEventListener\s*\(/.test(source);
-  if (!hasInteractiveHandler) return { ok: true, skipped: true };
-  if (
-    SHELL_MUTATION_CALL_RE.test(source) ||
-    SHELL_MUTATION_FALLBACK_CALL_RE.test(source) ||
-    SHELL_MUTATION_PASSED_AS_PROP_RE.test(source)
-  ) {
-    return { ok: true };
-  }
-  return {
-    ok: false,
-    error: [
-      "Annotation persistence validation failed:",
-      "",
-      "This interface appears to update local React state from user interactions, but it does not call shell mutation callbacks such as props.addRegion or props.updateRegion.",
-      "Annotation values stored only in useState look interactive in preview but are not owned by the editor shell and will not reliably save or reload.",
-    ].join("\n"),
-  };
-}
-
-function validateImagePanBounds(source) {
-  if (!source || typeof source !== "string") return { ok: true };
-  const code = stripCommentsAndQuotedStrings(source);
-  const hasImageSurface =
-    /<img\b/i.test(code) || /\bReact\.createElement\s*\(\s*["']img["']/.test(source) || /\.drawImage\s*\(/.test(code);
-  if (!hasImageSurface) return { ok: true };
-
-  // 1a. Legacy/unbounded panView definition (`function panView(view, dx, dy) { return { ...view, x: ..., y: ... }; }`).
-  const panViewFnRe = /\bfunction\s+panView\s*\(/g;
-  for (const match of code.matchAll(panViewFnRe)) {
-    const openParen = match.index + match[0].length - 1;
-    const params = extractBalancedSegment(code, openParen, "(", ")");
-    if (!params) continue;
-    const paramCount = countTopLevelCallArgs(params.inner);
-    const bodyStart = code.indexOf("{", params.end);
-    const body = bodyStart >= 0 ? extractBalancedSegment(code, bodyStart, "{", "}") : null;
-    const bodyText = body ? body.inner : "";
-    if (
-      (paramCount >= 2 && paramCount <= 3) ||
-      (paramCount >= 2 && !hasMinAndMaxClamp(bodyText) && !PAN_CLAMP_HELPER_RE.test(bodyText) && !GENERIC_CLAMP_CALL_RE.test(bodyText))
-    ) {
-      return {
-        ok: false,
-        error:
-          "Image panning must stay bounded inside the canvas viewport: `panView` must accept viewport and fitted image dimensions and clamp pan offsets (or use `window.InterfaceComponents.ImageCanvas`).",
-      };
-    }
-  }
-
-  const panViewArrowRe = /\b(?:const|let|var)\s+panView\s*=\s*\(/g;
-  for (const match of code.matchAll(panViewArrowRe)) {
-    const openParen = match.index + match[0].length - 1;
-    const params = extractBalancedSegment(code, openParen, "(", ")");
-    if (!params) continue;
-    const paramCount = countTopLevelCallArgs(params.inner);
-    const afterArrow = code.indexOf("=>", params.end);
-    if (afterArrow < 0) continue;
-    const rest = code.slice(afterArrow + 2).trimStart();
-    let bodyText = rest.slice(0, 300);
-    if (rest.startsWith("{")) {
-      const braceIdx = code.indexOf("{", afterArrow + 2);
-      const body = extractBalancedSegment(code, braceIdx, "{", "}");
-      if (body) bodyText = body.inner;
-    }
-    if (
-      (paramCount >= 2 && paramCount <= 3) ||
-      (paramCount >= 2 && !hasMinAndMaxClamp(bodyText) && !PAN_CLAMP_HELPER_RE.test(bodyText) && !GENERIC_CLAMP_CALL_RE.test(bodyText))
-    ) {
-      return {
-        ok: false,
-        error:
-          "Image panning must stay bounded inside the canvas viewport: `panView` must accept viewport and fitted image dimensions and clamp pan offsets (or use `window.InterfaceComponents.ImageCanvas`).",
-      };
-    }
-  }
-
-  // 1b. Standalone 2- or 3-argument `panView(v, dx, dy)` calls (missing viewportEl, fittedWidth, fittedHeight).
-  const panViewCallRe = /(?<![\w.$])panView\s*\(/g;
-  for (const match of code.matchAll(panViewCallRe)) {
-    const prefix = code.slice(Math.max(0, match.index - 20), match.index);
-    if (/\bfunction\s+$/.test(prefix)) continue;
-    const openParen = match.index + match[0].length - 1;
-    const args = extractBalancedSegment(code, openParen, "(", ")");
-    if (!args) continue;
-    const argCount = countTopLevelCallArgs(args.inner);
-    if (argCount === 2 || argCount === 3) {
-      return {
-        ok: false,
-        error:
-          "Image panning must stay bounded inside the canvas viewport: pass `(view, dx, dy, viewportRef.current, fitted.width, fitted.height)` to `panView` (or use `window.InterfaceComponents.ImageCanvas`) so the image cannot be dragged outside the canvas.",
-      };
-    }
-  }
-
-  // 2. Hand-rolled pointer-drag pan setters (`setPan`, `setPanOffset`, `setView`, etc.) without bounds clamping.
-  if (PAN_CLAMP_HELPER_RE.test(code)) {
-    return { ok: true };
-  }
-
-  const checkSetter = (re, isGenericViewSetter) => {
-    for (const match of code.matchAll(re)) {
-      const openParen = match.index + match[0].length - 1;
-      const args = extractBalancedSegment(code, openParen, "(", ")");
-      if (!args) continue;
-      const argText = args.inner;
-      if (!argText.trim() || isZeroOrResetPanArgs(argText)) continue;
-      if (/\bpanView\s*\(/.test(argText)) continue;
-      if (hasMinAndMaxClamp(argText) || GENERIC_CLAMP_CALL_RE.test(argText)) continue;
-
-      const preceding = enclosingContextBefore(code, match.index);
-      if (hasMinAndMaxClamp(preceding) || GENERIC_CLAMP_CALL_RE.test(preceding)) continue;
-
-      const setterName = match[0].replace(/\s*\($/, "");
-      const isSingleAxisPan = /Pan[XY]$/.test(setterName);
-      const setsXY = /\bx\s*:/.test(argText) && /\by\s*:/.test(argText);
-      const setsPanXY = /\bpanX\s*:/.test(argText) && /\bpanY\s*:/.test(argText);
-      const setsTranslateXY = /\btranslateX\s*:/.test(argText) && /\btranslateY\s*:/.test(argText);
-      const setsCoords = isSingleAxisPan || setsXY || setsPanXY || setsTranslateXY;
-      if (!setsCoords) continue;
-
-      // Zoom-anchoring updates scale/zoom or multiply/divide by zoom scale; skip those so only pan drags flag.
-      if (isGenericViewSetter && /\b(?:scale|zoom)\s*:/.test(argText)) continue;
-      if (!isGenericViewSetter && /[*/]/.test(argText) && !/\b(?:clientX|clientY|movementX|movementY|pageX|pageY)\b/.test(argText)) {
-        continue;
-      }
-
-      const hasArithInArgs = /[+-]/.test(argText);
-      const hasPointerDelta =
-        PAN_DELTA_TOKEN_RE.test(argText) ||
-        (PAN_DELTA_TOKEN_RE.test(preceding) && /[+-]/.test(preceding));
-      const looksLikeUnboundedPan = isGenericViewSetter
-        ? hasArithInArgs && hasPointerDelta
-        : hasPointerDelta && (hasArithInArgs || /\b(?:clientX|clientY|movementX|movementY|pageX|pageY)\b/.test(preceding));
-
-      if (looksLikeUnboundedPan) {
-        return {
-          ok: false,
-          error:
-            `Unbounded image pan detected in \`${setterName}(...)\`: clamp pan offsets against the viewport and displayed image dimensions (or use \`window.InterfaceComponents.ImageCanvas\` / bounded \`panView(v, dx, dy, viewportRef.current, fitted.width, fitted.height)\`) so the image cannot be dragged outside the canvas boundaries.`,
-        };
-      }
-    }
-    return { ok: true };
-  };
-
-  const dedicatedResult = checkSetter(DEDICATED_PAN_SETTER_RE, false);
-  if (!dedicatedResult.ok) return dedicatedResult;
-  return checkSetter(GENERIC_VIEW_SETTER_RE, true);
 }
