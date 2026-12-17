@@ -1,8 +1,9 @@
-"""FIT-4014: `interface validate` runs the same static source checks as web Save, from one shared implementation.
+"""FIT-4014: `interface validate` runs the same checks as web Save, Preview and the Interfaces agent, from one
+shared implementation.
 
-The checks live in ``services/lse/web/libs/interface-contract/src/validation/static-source-checks.ts``. The SDK ships
-them as a generated bundle (``interface-validation.mjs``); these tests fail when the SDK stops running a check that
-Save runs, or when the bundle no longer matches its source.
+The checks live in ``services/lse/web/libs/interface-contract/src/validation/``. The SDK ships them as a generated
+bundle (``interface-validation.mjs``); these tests fail when the SDK stops running a check that Save runs, or when the
+bundle no longer matches its source.
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ from label_studio_sdk._extensions.interface import cli as interface_cli
 
 runner = CliRunner()
 
-SHARED_SOURCE = "services/lse/web/libs/interface-contract/src/validation/static-source-checks.ts"
+SHARED_SOURCE = "services/lse/web/libs/interface-contract/src/validation"
 BUNDLE = Path(interface_cli.__file__).resolve().parent / "validator" / "interface-validation.mjs"
 REGENERATE = (
     "bun libs/label-studio-sdk/src/label_studio_sdk/_extensions/interface/validator/build-interface-validation.mjs"
@@ -78,7 +79,7 @@ const TO_NAME = "text";
     return {
       regions: results
         .filter((r) => r.from_name === FROM_NAME)
-        .map((r) => ({ id: FROM_NAME, choices: r.value.choices })),
+        .map((r) => ({ id: FROM_NAME, type: "choices", labels: r.value.choices, choices: r.value.choices, colors: [], score: null, hidden: false, locked: false, selected: false, parentId: null, text: "" })),
       relations: [],
     };
   },
@@ -147,12 +148,22 @@ def test_validate_runs_every_shared_static_check() -> None:
     """The SDK runs the shared check list itself, not a hand-maintained subset of it."""
     source = (BUNDLE.parent / "validate.mjs").read_text(encoding="utf-8")
     assert "runStaticSourceChecks" in source
-    for retired_copy in ("function validatePersistentAnnotationState", "function validateImagePanBounds"):
+    assert "runModuleChecks" in source and "runExtendedModuleChecks" in source
+    for retired_copy in (
+        "function validatePersistentAnnotationState",
+        "function validateImagePanBounds",
+        "function checkUndefinedComponents",
+        "function generateMockLlmOutput",
+        "function outputToLsRegions",
+        "function validateOutputSchemaConsistency",
+        "function validateArrayOfObjectResultTypes",
+        "function validateArrayOutputSerialization",
+    ):
         assert retired_copy not in source, f"validate.mjs must not keep its own copy: {retired_copy}"
 
 
 def test_interface_validation_bundle_matches_its_source() -> None:
-    """The bundle records the SHA-256 of the TypeScript it was built from; regenerate it when the source changes."""
+    """The bundle records a SHA-256 of the folder it was built from; regenerate it when any file there changes."""
     shared = _find_monorepo_path(SHARED_SOURCE)
     if shared is None:
         # Monorepo CI (sdk_pytest.yaml) checks this file out, so a miss there fails instead of passing silently; only
@@ -164,5 +175,52 @@ def test_interface_validation_bundle_matches_its_source() -> None:
     assert BUNDLE.is_file(), f"{BUNDLE.name} is missing: run `{REGENERATE}`"
     match = re.search(r"^// source-sha256: ([0-9a-f]{64})$", BUNDLE.read_text(encoding="utf-8"), re.M)
     assert match, f"{BUNDLE.name} has no source-sha256 header: run `{REGENERATE}`"
-    expected = hashlib.sha256(shared.read_bytes()).hexdigest()
+    # Same scheme as build-interface-validation.mjs: every non-test .ts file, sorted by name, as name\0content\0.
+    digest = hashlib.sha256()
+    for path in sorted(p for p in shared.iterdir() if p.suffix == ".ts" and ".test." not in p.name):
+        digest.update(path.name.encode() + b"\0" + path.read_bytes() + b"\0")
+    expected = digest.hexdigest()
     assert match.group(1) == expected, f"{BUNDLE.name} is stale: run `{REGENERATE}`"
+
+
+# Regions without the ScreenRegion keys (colors, score, hidden, ...) crash the Outliner; Save rejects them, and before
+# FIT-4014 `interface validate` did not check them.
+BARE_REGIONS_SCREEN = """
+function Screen() {
+  return null;
+}
+
+({
+  default: Screen,
+  paramsSchema: { type: "object", properties: {} },
+  outputSchema: { type: "object", properties: { verdict: { type: "string", enum: ["Yes", "No"] } } },
+  getResults: (regions = []) =>
+    regions.map((r) => ({ id: r.id, from_name: "verdict", to_name: "text", type: "choices", value: { choices: r.labels } })),
+  parseResults: (results = []) => ({
+    regions: results.map((r) => ({ id: r.id, type: "choices", labels: r.value.choices })),
+    relations: [],
+  }),
+})
+"""
+
+
+def test_validate_reports_the_screen_region_contract_like_save(tmp_path: Path) -> None:
+    _require_node_and_npm()
+
+    exit_code, report = _validate(tmp_path, BARE_REGIONS_SCREEN)
+
+    assert exit_code == 1, report
+    assert [err["stage"] for err in report["errors"]] == ["screen_region_contract_violation"], report
+
+
+def test_validate_accepts_regions_with_every_screen_region_key(tmp_path: Path) -> None:
+    _require_node_and_npm()
+    complete = BARE_REGIONS_SCREEN.replace(
+        'labels: r.value.choices }))',
+        'labels: r.value.choices, colors: [], score: null, hidden: false, locked: false, selected: false, '
+        'parentId: null, text: "" }))',
+    )
+
+    exit_code, report = _validate(tmp_path, complete)
+
+    assert exit_code == 0, report

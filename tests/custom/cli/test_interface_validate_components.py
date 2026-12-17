@@ -72,10 +72,11 @@ function parseResults(results) {
     labels: r.value.labels || [],
     _value: { start: r.value.start, end: r.value.end, text: r.value.text },
     taxonomy: taxonomyById.get(r.id) || [],
+    colors: [], score: null, hidden: false, locked: false, selected: false, parentId: null, text: "",
   }));
   // Results that are not a span or its taxonomy round-trip unchanged.
   for (const r of all) {
-    if (!isSpan(r) && !(r.type === "taxonomy" && spanIds.has(r.id))) regions.push({ id: r.id, type: r.type, _raw: r });
+    if (!isSpan(r) && !(r.type === "taxonomy" && spanIds.has(r.id))) regions.push({ id: r.id, type: r.type, labels: [], colors: [], score: null, hidden: false, locked: false, selected: false, parentId: null, text: "", _raw: r });
   }
   return { regions, relations: IC.TextCanvas.fromRelationResults(results || []) };
 }
@@ -295,7 +296,7 @@ function getResults(regions = []) {
 function parseResults(results = []) {
   const { answerRegions, rest } = resultsToAnswers(results, { fields: ANSWER_FIELDS });
   const imageRegions = fromImageResults(rest, { fromName: "objects" });
-  return { regions: [...imageRegions, ...answerRegions], relations: [] };
+  return { regions: [...imageRegions, ...answerRegions].map((r) => ({ colors: [], ...r })), relations: [] };
 }
 
 ({
@@ -922,7 +923,7 @@ class TestValidateInterfaceComponents:
         """Confirm the pure-helper shim executes real serialization rather than skipping round-trip checks."""
         _require_node_and_npm()
         broken_source = MULTI_COMPONENT_SCREEN_JSX.replace(
-            "return { regions: [...imageRegions, ...answerRegions], relations: [] };",
+            "return { regions: [...imageRegions, ...answerRegions].map((r) => ({ colors: [], ...r })), relations: [] };",
             "return { regions: [], relations: [] };",
         )
         screen_file = tmp_path / "Screen.jsx"
@@ -1775,7 +1776,7 @@ function AudioEventScreen(props) {
 function parseResults(results) {
   const regions = (results || [])
     .filter((r) => r.type === "labels" && r.to_name === TO_NAME && typeof r.value?.start === "number" && typeof r.value?.end === "number" && typeof r.value?.text !== "string")
-    .map((r) => ({ id: r.id, type: "labels", labels: r.value.labels || [], _fromName: r.from_name, _toName: r.to_name, _value: { start: r.value.start, end: r.value.end, channel: r.value.channel ?? 0 } }));
+    .map((r) => ({ id: r.id, type: "labels", labels: r.value.labels || [], colors: [], score: null, hidden: false, locked: false, selected: false, parentId: null, text: "", _fromName: r.from_name, _toName: r.to_name, _value: { start: r.value.start, end: r.value.end, channel: r.value.channel ?? 0 } }));
   return { regions, relations: [] };
 }
 function getResults(regions) {

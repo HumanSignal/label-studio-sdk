@@ -61,7 +61,7 @@ function getResults(regions = []) {
 
 function parseResults(results = []) {
   return {
-    regions: window.InterfaceComponents.ImageCanvas.fromImageResults(results),
+    regions: window.InterfaceComponents.ImageCanvas.fromImageResults(results).map((r) => ({ colors: [], ...r })),
     relations: [],
   };
 }
@@ -111,7 +111,7 @@ function getResults(regions = []) {
 
 function parseResults(results = []) {
   return {
-    regions: window.InterfaceComponents.Scene3DCanvas.fromScene3DResults(results),
+    regions: window.InterfaceComponents.Scene3DCanvas.fromScene3DResults(results).map((r) => ({ colors: [], ...r })),
     relations: [],
   };
 }
@@ -367,12 +367,17 @@ def test_validate_infers_to_name_per_field_from_get_results(tmp_path: Path) -> N
     screen = tmp_path / "Screen.jsx"
     screen.write_text(
         """
-function MultiTargetScreen() {
-  return <div />;
+// Overlays carry data-region-id so shell relations anchor, as web Save requires (FIT-4014).
+function MultiTargetScreen(props) {
+  const visible = props.visibleRegions || [];
+  return <div>{visible.map((r) => <div key={r.id} data-region-id={r.id} />)}</div>;
 }
 
-function getResults(regions = []) {
+function getResults(regions = [], relations = []) {
   const out = [];
+  for (const rel of relations || []) {
+    out.push({ id: rel.id, type: "relation", from_id: rel.node1Id, to_id: rel.node2Id, direction: rel.direction || "right" });
+  }
   for (const r of regions || []) {
     if (r.type === "rectanglelabels") {
       out.push({
@@ -399,7 +404,7 @@ function getResults(regions = []) {
     } else if (r.type === "labels") {
       out.push({
         id: r.id,
-        from_name: "evidence",
+        from_name: "citations",
         to_name: r._toName || "data",
         type: "labels",
         value: r._rawValue,
@@ -415,6 +420,7 @@ function parseResults(results = []) {
     if (r.from_name === "boxes" && r.type === "rectanglelabels") {
       regions.push({
         id: r.id,
+        colors: [], score: null, hidden: false, locked: false, selected: false, parentId: null, text: "",
         type: "rectanglelabels",
         labels: r.value?.rectanglelabels || [],
         _x: Number(r.value?.x),
@@ -425,13 +431,15 @@ function parseResults(results = []) {
     } else if (r.from_name === "verdict" && r.type === "choices") {
       regions.push({
         id: r.id,
+        colors: [], score: null, hidden: false, locked: false, selected: false, parentId: null, text: "",
         type: "choices",
         labels: r.value?.choices || [],
         _toName: r.to_name || "conversation",
       });
-    } else if (r.from_name === "evidence" && r.type === "labels" && Array.isArray(r.value)) {
+    } else if (r.from_name === "citations" && r.type === "labels" && Array.isArray(r.value)) {
       regions.push({
         id: r.id,
+        colors: [], score: null, hidden: false, locked: false, selected: false, parentId: null, text: "",
         type: "labels",
         labels: r.value,
         _toName: r.to_name || "conversation",
@@ -439,7 +447,10 @@ function parseResults(results = []) {
       });
     }
   }
-  return { regions, relations: [] };
+  const relations = (results || [])
+    .filter((r) => r.type === "relation")
+    .map((r) => ({ id: r.id, node1Id: r.from_id, node2Id: r.to_id, direction: r.direction || "right" }));
+  return { regions, relations };
 }
 
 ({
@@ -455,7 +466,7 @@ function parseResults(results = []) {
     properties: {
       boxes: { type: "array", items: { type: "string", enum: ["Person"] } },
       verdict: { type: "string", enum: ["good", "poor"] },
-      evidence: { type: "array", items: { type: "string" } },
+      citations: { type: "array", items: { type: "string" } },
     },
   },
   getResults,
@@ -639,6 +650,7 @@ function MediaReviewScreen({ task, params }) {
       id: r.id || `r-${i}`,
       type: "choices",
       labels: r.value?.choices || [],
+      colors: [], score: null, hidden: false, locked: false, selected: false, parentId: null, text: "",
     })),
     relations: [],
   }),

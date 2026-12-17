@@ -1409,6 +1409,7 @@ function ImageScreen({ task }) {
       id: r.id,
       type: "choices",
       labels: r.value?.choices || [],
+      colors: [], score: null, hidden: false, locked: false, selected: false, parentId: null, text: "",
     })),
     relations: [],
   }),
