@@ -1122,8 +1122,15 @@ class Converter(object):
                 continue
 
             categories, category_name_to_id = process_and_save_yolo_annotations(labels, label_path, category_name_to_id, categories, is_obb, is_keypoints, self._schema)
+
+        # YOLO readers use the zero-based line in classes.txt as the class ID.
+        # Only reorder a complete set of IDs. Keep notes.json in its original order.
+        classes = categories
+        if {c["id"] for c in categories} == set(range(len(categories))):
+            classes = sorted(categories, key=lambda c: c["id"])
+
         with open(class_file, "w", encoding="utf8") as f:
-            for c in categories:
+            for c in classes:
                 f.write(c["name"] + "\n")
         with io.open(notes_file, mode="w", encoding="utf8") as fout:
             json.dump(
