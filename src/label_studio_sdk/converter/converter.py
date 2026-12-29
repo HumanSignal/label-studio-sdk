@@ -796,6 +796,9 @@ class Converter(object):
         images, categories, annotations = [], [], []
         categories, category_name_to_id = self._get_labels()
         categories, category_name_to_id = update_categories_for_keypoints(categories, category_name_to_id, self._schema)
+        # Labels seen only in annotations must not reuse sparse IDs from the config.
+        reserved_ids = {category["id"] for category in categories}
+        extra_ids = (i for i in itertools.count(len(categories)) if i not in reserved_ids)
         kp_order = build_kp_order(self._schema)
         kp_order_warned = False
         data_key = self._data_keys[0]
@@ -886,7 +889,7 @@ class Converter(object):
                     images = add_image(images, width, height, image_id, image_path)
 
                 if category_name not in category_name_to_id:
-                    category_id = len(categories)
+                    category_id = next(extra_ids)
                     category_name_to_id[category_name] = category_id
                     categories.append({"id": category_id, "name": category_name})
                 category_id = category_name_to_id[category_name]
