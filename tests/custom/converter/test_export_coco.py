@@ -235,3 +235,42 @@ def test_convert_to_coco_preserves_explicit_category_ids(temp_out_dir: Path):
 
     annotation_category_ids = {ann["category_id"] for ann in coco["annotations"]}
     assert annotation_category_ids == {10, 7}
+
+
+def test_coco_unconfigured_labels_do_not_reuse_category_ids(tmp_path: Path):
+    config = """
+    <View>
+      <Image name="image" value="$image"/>
+      <RectangleLabels name="label" toName="image">
+        <Label value="car" category="2"/>
+        <Label value="truck" category="3"/>
+      </RectangleLabels>
+    </View>
+    """
+    # Older annotations can still refer to labels removed from the config.
+    names = ["bike", "truck", "bus", "bike", "car"]
+    results = [
+        {
+            "id": f"r{i}",
+            "type": "rectanglelabels",
+            "value": {"x": 10, "y": 10, "width": 20, "height": 20, "rotation": 0, "rectanglelabels": [name]},
+            "to_name": "image",
+            "from_name": "label",
+            "original_width": 1000,
+            "original_height": 500,
+        }
+        for i, name in enumerate(names)
+    ]
+    task = {"id": 1, "data": {"image": "local.jpg"}, "annotations": [{"id": 1, "result": results}]}
+    path = tmp_path / "input.json"
+    path.write_text(json.dumps([task]))
+
+    converter = Converter(config=config, project_dir=PROJECT_DIR, download_resources=False)
+    converter.convert_to_coco(str(path), str(tmp_path), output_image_dir=str(tmp_path / "images"), is_dir=False)
+    coco = json.loads((tmp_path / "result.json").read_text())
+
+    by_id = {cat["id"]: cat["name"] for cat in coco["categories"]}
+    assert len(by_id) == len(coco["categories"]) == 4
+    assert by_id[2] == "car"
+    assert by_id[3] == "truck"
+    assert [by_id[ann["category_id"]] for ann in coco["annotations"]] == names
