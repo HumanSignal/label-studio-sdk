@@ -894,16 +894,17 @@ class Converter(object):
                 annotation_id = len(annotations)
 
                 if "rectanglelabels" in label or "labels" in label:
-                    xywh = self.rotated_rectangle(label)
-                    if xywh is None:
+                    # Percentages on different axes have unequal scales on
+                    # non-square images. Rotate in pixel coordinates instead.
+                    if not all(key in label for key in ("x", "y", "width", "height")):
                         continue
-
-                    x, y, w, h = xywh
-                    x = x * label["original_width"] / 100
-                    y = y * label["original_height"] / 100
-                    w = w * label["original_width"] / 100
-                    h = h * label["original_height"] / 100
-
+                    x, y, w, h = self.rotated_rectangle({
+                        **label,
+                        "x": label["x"] * label["original_width"] / 100,
+                        "width": label["width"] * label["original_width"] / 100,
+                        "y": label["y"] * label["original_height"] / 100,
+                        "height": label["height"] * label["original_height"] / 100,
+                    })
                     annotations.append(
                         {
                             "id": annotation_id,

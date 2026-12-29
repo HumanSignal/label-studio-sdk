@@ -235,3 +235,39 @@ def test_convert_to_coco_preserves_explicit_category_ids(temp_out_dir: Path):
 
     annotation_category_ids = {ann["category_id"] for ann in coco["annotations"]}
     assert annotation_category_ids == {10, 7}
+
+
+@pytest.mark.parametrize("width,height", [(1920, 1080), (1080, 1920), (1000, 1000)])
+@pytest.mark.parametrize("angle", [0, 30, 90, -30])
+def test_coco_rotation_in_pixels(tmp_path, width, height, angle):
+    import math
+
+    config = """<View><Image name="img" value="$image"/>
+    <RectangleLabels name="box" toName="img"><Label value="object"/></RectangleLabels></View>"""
+    value = {
+        "x": 60000 / width, "y": 30000 / height,
+        "width": 40000 / width, "height": 10000 / height,
+        "rotation": angle, "rectanglelabels": ["object"],
+    }
+    result = {
+        "from_name": "box", "to_name": "img", "type": "rectanglelabels",
+        "original_width": width, "original_height": height, "value": value,
+    }
+    task = {"id": 1, "data": {"image": "example.jpg"},
+            "annotations": [{"id": 1, "result": [result]}]}
+    source = tmp_path / "input.json"
+    source.write_text(json.dumps([task]))
+    converter = Converter(config=config, project_dir=str(tmp_path), download_resources=False)
+    converter.convert_to_coco(str(source), str(tmp_path), is_dir=False)
+    annotation = json.loads((tmp_path / "result.json").read_text())["annotations"][0]
+
+    theta = math.radians(angle)
+    corners = [
+        (600 + x * math.cos(theta) - y * math.sin(theta),
+         300 + x * math.sin(theta) + y * math.cos(theta))
+        for x in (0, 400) for y in (0, 100)
+    ]
+    xs, ys = zip(*corners)
+    w, h = max(xs) - min(xs), max(ys) - min(ys)
+    assert annotation["bbox"] == pytest.approx([min(xs), min(ys), w, h])
+    assert annotation["area"] == pytest.approx(w * h)
