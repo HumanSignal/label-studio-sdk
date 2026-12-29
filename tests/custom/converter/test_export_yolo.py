@@ -1,3 +1,4 @@
+import json
 import math
 import os
 import shutil
@@ -7,6 +8,7 @@ import numpy as np
 import pytest
 
 from label_studio_sdk.converter import Converter
+from label_studio_sdk.converter.imports.yolo import convert_yolo_to_ls
 from label_studio_sdk.converter.utils import (
     convert_annotation_to_yolo,
     convert_annotation_to_yolo_obb,
@@ -80,6 +82,52 @@ def test_convert_to_yolo(create_temp_folder):
             assert (
                 len(lines) == 2
             ), f"Expect different number of annotations in file {file}."
+
+
+@pytest.mark.parametrize(
+    ("category_ids", "expected"),
+    [
+        ((2, 0, 3, 1), ["car", "parasites", "white", "tree"]),
+        ((2, None, None, 1), ["car", "parasites", "white", "tree"]),
+        ((None,) * 4, ["car", "parasites", "tree", "white"]),
+    ],
+)
+def test_yolo_classes_follow_annotation_ids(tmp_path, category_ids, expected):
+    names = ["white", "car", "tree", "parasites"]
+    tags = []
+    for name, category_id in zip(names, category_ids):
+        attr = "" if category_id is None else f' category="{category_id}"'
+        tags.append(f'<Label value="{name}"{attr}/>')
+    config = f"""
+    <View>
+      <Image name="image" value="$image"/>
+      <RectangleLabels name="label" toName="image">
+        {"".join(tags)}
+      </RectangleLabels>
+    </View>
+    """
+    # Only the filename matters when we supply dimensions on import.
+    image = tmp_path / "images" / "sample.jpg"
+    image.parent.mkdir()
+    image.touch()
+    with open(INPUT_JSON_PATH) as f:
+        task = json.load(f)[0]
+    task["data"]["image"] = str(image)
+    task["annotations"] = task["annotations"][:1]
+    source = tmp_path / "input.json"
+    source.write_text(json.dumps([task]))
+
+    converter = Converter(config, project_dir=".", download_resources=False)
+    converter.convert_to_yolo(str(source), str(tmp_path), is_dir=False)
+
+    assert (tmp_path / "classes.txt").read_text().splitlines() == expected
+    annotations = (tmp_path / "labels" / "sample.txt").read_text().splitlines()
+    assert [int(row.split()[0]) for row in annotations] == [expected.index("parasites"), expected.index("white")]
+
+    output = tmp_path / "reimport.json"
+    convert_yolo_to_ls(str(tmp_path), str(output), image_dims=(100, 100))
+    results = json.loads(output.read_text())[0]["annotations"][0]["result"]
+    assert [r["value"]["rectanglelabels"] for r in results] == [["parasites"], ["white"]]
 
 
 def test_convert_to_yolo_obb(create_temp_folder):
@@ -581,7 +629,6 @@ def test_yolo_obb_to_annotation_to_yolo():
 
 def test_convert_directory_to_yolo(create_temp_folder):
     """Test directory input processing with is_dir=True - should match single JSON file output"""
-    import json
     
     # Setup test directories
     tmp_folder = create_temp_folder
