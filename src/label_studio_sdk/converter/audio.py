@@ -19,6 +19,18 @@ def convert_to_asr_json_manifest(
     output_file = os.path.join(output_dir, "manifest.json")
     with io.open(output_file, mode="w") as fout:
         for item in input_data:
+            transcript = next(
+                (
+                    result["text"][0]
+                    for results in item["output"].values()
+                    for result in results
+                    if result.get("text")
+                ),
+                None,
+            )
+            if transcript is None:
+                continue
+
             audio_path = item["input"][data_key]
             try:
                 audio_path = download(
@@ -41,11 +53,6 @@ def convert_to_asr_json_manifest(
                 )
                 continue
 
-            for texts in iter(item["output"].values()):
-                if len(texts) > 0 and "text" in texts[0]:
-                    break
-
-            transcript = texts[0]["text"][0]
             metadata = {
                 "audio_filepath": audio_path,
                 "duration": duration,
